@@ -1,6 +1,7 @@
 //! Wrappers around MPFR functions using the `rug` and `gmp_mpfr_sys` crates.
-//! Uses unsafe functions for ease of implementation, and in cases such as
-//! `exp_overflow_threshold`, for efficiency
+//! Uses unsafe functions for ease of implementation.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::c_ulong;
 
 use gmp_mpfr_sys::mpfr;
@@ -229,78 +230,43 @@ pub fn inf(prec: u32) -> Float {
     Float::with_val(prec, f64::INFINITY)
 }
 
-pub fn exp_overflow_threshold(prec: u32) -> Float {
-    let mut threshold = Float::with_val(prec, f64::INFINITY);
-    unsafe {
-        mpfr::nextbelow(threshold.as_raw_mut());
-        mpfr::log(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-        mpfr::add(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            Float::with_val(prec, 1.0).as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-    }
-    threshold
+/// A function that overflows once its input passes a threshold.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Overflow {
+    Exp,
+    Exp2,
+    Sinh,
+    Cosh,
 }
 
-pub fn exp2_overflow_threshold(prec: u32) -> Float {
-    let mut threshold = Float::with_val(prec, f64::INFINITY);
-    unsafe {
-        mpfr::nextbelow(threshold.as_raw_mut());
-        mpfr::log2(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-        mpfr::add(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            Float::with_val(prec, 1.0).as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-    }
-    threshold
+const MAX_THRESHOLDS: usize = 4096;
+thread_local! {
+    static THRESHOLDS: RefCell<HashMap<(Overflow, u32), (Float, Float)>> = RefCell::default();
 }
 
-pub fn sinh_overflow_threshold(prec: u32) -> Float {
-    let mut threshold = Float::with_val(prec, f64::INFINITY);
-    unsafe {
-        mpfr::nextbelow(threshold.as_raw_mut());
-        mpfr::asinh(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-        mpfr::add(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            Float::with_val(prec, 1.0).as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-    }
-    threshold
-}
-
-pub fn acosh_overflow_threshold(prec: u32) -> Float {
-    let mut threshold = Float::with_val(prec, f64::INFINITY);
-    unsafe {
-        mpfr::nextbelow(threshold.as_raw_mut());
-        mpfr::acosh(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-        mpfr::add(
-            threshold.as_raw_mut(),
-            threshold.as_raw(),
-            Float::with_val(prec, 1.0).as_raw(),
-            to_mpfr_round(Round::Nearest),
-        );
-    }
-    threshold
+/// Call `f` with `-t` and `t`, where `t` is one more than the largest
+/// input that `func` maps to a finite float of precision `prec`.
+pub fn with_overflow_threshold<R>(
+    func: Overflow,
+    prec: u32,
+    f: impl FnOnce(&Float, &Float) -> R,
+) -> R {
+    THRESHOLDS.with_borrow_mut(|thresholds| {
+        if thresholds.len() == MAX_THRESHOLDS {
+            thresholds.clear();
+        }
+        let (lo, hi) = thresholds.entry((func, prec)).or_insert_with(|| {
+            let mut hi = inf(prec);
+            hi.next_down();
+            match func {
+                Overflow::Exp => hi.ln_mut(),
+                Overflow::Exp2 => hi.log2_mut(),
+                Overflow::Sinh => hi.asinh_mut(),
+                Overflow::Cosh => hi.acosh_mut(),
+            }
+            hi += 1;
+            (-hi.clone(), hi)
+        });
+        f(lo, hi)
+    })
 }
