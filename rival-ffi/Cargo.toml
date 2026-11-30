@@ -1,10 +1,10 @@
 [package]
-name = "rival3-ffi"
+name = "rival-ffi"
 version = "0.1.0"
 edition = "2024"
 
 [lib]
-name = "rival3_ffi"
+name = "rival_ffi"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]

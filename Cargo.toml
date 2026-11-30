@@ -7,7 +7,7 @@ description = "Real Computation via Interval Arithmetic"
 repository = "https://github.com/herbie-fp/rival"
 readme = "README.md"
 
-exclude = ["infra/*", "rival3-racket/*"]
+exclude = ["infra/*", "rival-racket/*"]
 
 [lib]
 name = "rival"

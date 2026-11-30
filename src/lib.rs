@@ -1,4 +1,4 @@
-//! # Rival 3: Real Computation via Interval Arithmetic
+//! # Rival: Real Computation via Interval Arithmetic
 //!
 //! Rival is an advanced interval arithmetic library for
 //! arbitrary-precision computation of complex mathematical expressions.

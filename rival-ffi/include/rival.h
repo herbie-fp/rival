@@ -1,5 +1,5 @@
-#ifndef RIVAL3_FFI_H
-#define RIVAL3_FFI_H
+#ifndef RIVAL_FFI_H
+#define RIVAL_FFI_H
 
 /* Generated with cbindgen:0.29.2 */
 
@@ -322,4 +322,4 @@ uint32_t rival_machine_bumps(const RivalMachine *machine);
 }  // extern "C"
 #endif  // __cplusplus
 
-#endif  /* RIVAL3_FFI_H */
+#endif  /* RIVAL_FFI_H */

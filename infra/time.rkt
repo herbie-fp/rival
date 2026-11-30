@@ -10,7 +10,7 @@
          (only-in math/private/bigfloat/mpfr get-mpfr-fun _mpfr-pointer _rnd_t))
 (require json)
 
-(require rival3
+(require rival
          "profile.rkt"
          "run-sollya.rkt")
 

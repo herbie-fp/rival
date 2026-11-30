@@ -6,6 +6,6 @@ dump-rival/
 profile.json
 report/
 rival/
-rival3-racket/doc/
-rival3-racket/private/native/
+rival-racket/doc/
+rival-racket/private/native/
 infra/points.json

@@ -62,13 +62,13 @@
 (define *rival-profile-executions* (make-parameter 1000))
 
 (define-runtime-path native-root (build-path "private" "native"))
-;; Dev fallback for local builds of Rival 3
-(define dev-native-root (build-path native-root ".." ".." ".." "rival3-ffi" "target" "release"))
+;; Dev fallback for local builds of Rival
+(define dev-native-root (build-path native-root ".." ".." ".." "rival-ffi" "target" "release"))
 
 (define lib-name
   (string-append (case (system-type)
-                   [(windows) "rival3_ffi"]
-                   [else "librival3_ffi"])
+                   [(windows) "rival_ffi"]
+                   [else "librival_ffi"])
                  (bytes->string/utf-8 (system-type 'so-suffix))))
 
 (define lib-path
@@ -83,10 +83,10 @@
 (define-rival rival_version (_fun -> _uint32))
 (let ([v (rival_version)])
   (unless (= v abi-version)
-    (error 'rival3 "ABI version mismatch: expected ~a, got ~a" abi-version v)))
+    (error 'rival "ABI version mismatch: expected ~a, got ~a" abi-version v)))
 
 ;; Operator names in Rival expressions, mapped to the codes of the Rust enums in
-;; rival3-ffi/src/expr.rs.
+;; rival-ffi/src/expr.rs.
 (define unary-ops
   #hasheq((neg . 0)
           (fabs . 1)

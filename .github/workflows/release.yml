@@ -1,4 +1,4 @@
-name: Build, Validate, and Release Rival 3 package
+name: Build, Validate, and Release Rival package
 
 on:
   pull_request:
@@ -17,31 +17,31 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            lib_name: rival3_ffi.dll
+            lib_name: rival_ffi.dll
             artifact_name: native-win32-x86_64
-            lib_dir: rival3-ffi/target/release
+            lib_dir: rival-ffi/target/release
 
           - os: ubuntu-latest
-            lib_name: librival3_ffi.so
+            lib_name: librival_ffi.so
             artifact_name: native-x86_64-linux
-            lib_dir: rival3-ffi/target/x86_64-unknown-linux-gnu/release
+            lib_dir: rival-ffi/target/x86_64-unknown-linux-gnu/release
             rust_target: x86_64-unknown-linux-gnu
 
           - os: ubuntu-24.04-arm
-            lib_name: librival3_ffi.so
+            lib_name: librival_ffi.so
             artifact_name: native-aarch64-linux
-            lib_dir: rival3-ffi/target/aarch64-unknown-linux-gnu/release
+            lib_dir: rival-ffi/target/aarch64-unknown-linux-gnu/release
             rust_target: aarch64-unknown-linux-gnu
 
           - os: macos-latest
-            lib_name: librival3_ffi.dylib
+            lib_name: librival_ffi.dylib
             artifact_name: native-aarch64-macosx
-            lib_dir: rival3-ffi/target/release
+            lib_dir: rival-ffi/target/release
 
           - os: macos-15-intel
-            lib_name: librival3_ffi.dylib
+            lib_name: librival_ffi.dylib
             artifact_name: native-x86_64-macosx
-            lib_dir: rival3-ffi/target/release
+            lib_dir: rival-ffi/target/release
 
     runs-on: ${{ matrix.os }}
 
@@ -77,19 +77,19 @@ jobs:
         if: runner.os == 'Linux'
         run: pip3 install cargo-zigbuild ziglang
 
-      - name: Build rival3-ffi (Windows)
+      - name: Build rival-ffi (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: cargo build --release --manifest-path=rival3-ffi/Cargo.toml
+        run: cargo build --release --manifest-path=rival-ffi/Cargo.toml
 
       # Uses cargo-zigbuild for glibc
-      - name: Build rival3-ffi (Linux)
+      - name: Build rival-ffi (Linux)
         if: runner.os == 'Linux'
-        run: cargo zigbuild --release --manifest-path=rival3-ffi/Cargo.toml --target ${{ matrix.rust_target }}.2.17
+        run: cargo zigbuild --release --manifest-path=rival-ffi/Cargo.toml --target ${{ matrix.rust_target }}.2.17
 
-      - name: Build rival3-ffi (macOS)
+      - name: Build rival-ffi (macOS)
         if: runner.os == 'macOS'
-        run: cargo build --release --manifest-path=rival3-ffi/Cargo.toml
+        run: cargo build --release --manifest-path=rival-ffi/Cargo.toml
 
       - name: Upload native library
         uses: actions/upload-artifact@v4
@@ -119,36 +119,36 @@ jobs:
           pattern: native-*
           merge-multiple: false
 
-      # Place each library under rival3-racket/private/native/<platform>/
+      # Place each library under rival-racket/private/native/<platform>/
       - name: Assemble fat package tree
         run: |
           set -eux
-          mkdir -p rival3-racket/private/native/win32/x86_64
-          mkdir -p rival3-racket/private/native/x86_64-linux
-          mkdir -p rival3-racket/private/native/x86_64-linux-natipkg
-          mkdir -p rival3-racket/private/native/aarch64-linux
-          mkdir -p rival3-racket/private/native/aarch64-linux-natipkg
-          mkdir -p rival3-racket/private/native/aarch64-macosx
-          mkdir -p rival3-racket/private/native/x86_64-macosx
+          mkdir -p rival-racket/private/native/win32/x86_64
+          mkdir -p rival-racket/private/native/x86_64-linux
+          mkdir -p rival-racket/private/native/x86_64-linux-natipkg
+          mkdir -p rival-racket/private/native/aarch64-linux
+          mkdir -p rival-racket/private/native/aarch64-linux-natipkg
+          mkdir -p rival-racket/private/native/aarch64-macosx
+          mkdir -p rival-racket/private/native/x86_64-macosx
 
-          cp native-artifacts/native-win32-x86_64/rival3_ffi.dll rival3-racket/private/native/win32/x86_64/
-          cp native-artifacts/native-x86_64-linux/librival3_ffi.so rival3-racket/private/native/x86_64-linux/
-          cp native-artifacts/native-x86_64-linux/librival3_ffi.so rival3-racket/private/native/x86_64-linux-natipkg/
-          cp native-artifacts/native-aarch64-linux/librival3_ffi.so rival3-racket/private/native/aarch64-linux/
-          cp native-artifacts/native-aarch64-linux/librival3_ffi.so rival3-racket/private/native/aarch64-linux-natipkg/
-          cp native-artifacts/native-aarch64-macosx/librival3_ffi.dylib rival3-racket/private/native/aarch64-macosx/
-          cp native-artifacts/native-x86_64-macosx/librival3_ffi.dylib rival3-racket/private/native/x86_64-macosx/
+          cp native-artifacts/native-win32-x86_64/rival_ffi.dll rival-racket/private/native/win32/x86_64/
+          cp native-artifacts/native-x86_64-linux/librival_ffi.so rival-racket/private/native/x86_64-linux/
+          cp native-artifacts/native-x86_64-linux/librival_ffi.so rival-racket/private/native/x86_64-linux-natipkg/
+          cp native-artifacts/native-aarch64-linux/librival_ffi.so rival-racket/private/native/aarch64-linux/
+          cp native-artifacts/native-aarch64-linux/librival_ffi.so rival-racket/private/native/aarch64-linux-natipkg/
+          cp native-artifacts/native-aarch64-macosx/librival_ffi.dylib rival-racket/private/native/aarch64-macosx/
+          cp native-artifacts/native-x86_64-macosx/librival_ffi.dylib rival-racket/private/native/x86_64-macosx/
 
       - name: Create fat zip
-        run: raco pkg create --format zip rival3-racket
+        run: raco pkg create --format zip rival-racket
 
       - name: Upload fat package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rival3-racket-fat-package
+          name: rival-racket-fat-package
           path: |
-            rival3-racket.zip
-            rival3-racket.zip.CHECKSUM
+            rival-racket.zip
+            rival-racket.zip.CHECKSUM
           if-no-files-found: error
 
   validate-fat-package:
@@ -187,7 +187,7 @@ jobs:
       - name: Download fat package artifact
         uses: actions/download-artifact@v4
         with:
-          name: rival3-racket-fat-package
+          name: rival-racket-fat-package
           path: .
 
       - name: Install and smoke test package
@@ -197,7 +197,7 @@ jobs:
         run: |
           set -eux
           mkdir -p "$PLTUSERHOME"
-          raco pkg install --user --batch --auto -D --type file rival3-racket.zip
+          raco pkg install --user --batch --auto -D --type file rival-racket.zip
           racket infra/smoke-test.rkt
 
   release:
@@ -212,7 +212,7 @@ jobs:
       - name: Download fat package artifact
         uses: actions/download-artifact@v4
         with:
-          name: rival3-racket-fat-package
+          name: rival-racket-fat-package
           path: .
 
       - name: Create Release
@@ -223,4 +223,4 @@ jobs:
           draft: true
           prerelease: false
           artifactErrorsFailBuild: true
-          artifacts: "rival3-racket.zip,rival3-racket.zip.CHECKSUM"
+          artifacts: "rival-racket.zip,rival-racket.zip.CHECKSUM"

@@ -1,6 +1,6 @@
 #lang racket
 
-(require rival3
+(require rival
          math/bigfloat)
 
 (define machine
