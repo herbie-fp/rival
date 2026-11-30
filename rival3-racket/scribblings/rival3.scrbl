@@ -16,7 +16,7 @@ error intervals, and movability flags, as described in
 for Robust Error Estimation"}.
 
 Rival is a part of the @hyperlink["https://herbie.uwplse.org"]{Herbie project},
-and is developed @hyperlink["https://github.com/herbie-fp/rival3"]{on Github}.
+and is developed @hyperlink["https://github.com/herbie-fp/rival"]{on Github}.
 
 Rival can be used programmatically:
 

@@ -8,7 +8,7 @@
 //! ["An Interval Arithmetic for Robust Error Estimation"](https://arxiv.org/abs/2107.05784).
 //!
 //! Rival is a part of the [Herbie project](https://herbie.uwplse.org),
-//! and is developed [on Github](https://github.com/herbie-fp/rival3).
+//! and is developed [on Github](https://github.com/herbie-fp/rival).
 //!
 //! # Real Computation
 //!
