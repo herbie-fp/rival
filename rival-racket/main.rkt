@@ -301,7 +301,7 @@
                                 (lambda (discs) (= (length discs) (length exprs))))])
          [machine rival-machine?]))
 
-(define profile-key/c (or/c 'instructions 'iterations 'bumps 'executions))
+(define profile-key/c (or/c 'instructions 'iterations 'bumps 'executions 'summary))
 
 (define (free-machine machine)
   (rival_machine_free (rival-machine-ptr machine)))
@@ -621,7 +621,28 @@
          (if (negative? instr-idx)
              "adjust"
              (vector-ref names instr-idx)))
-       (execution name instr-idx prec time-ms 0 iter))]))
+       (execution name instr-idx prec time-ms 0 iter))]
+    ;; Rival 3 1.x key, kept for Herbie 2.3: executions totaled by instruction
+    ;; and precision bucket, sorted by both, plus bumps and iterations
+    ['summary
+     (define bucket-size (max 1 (quotient (*rival-max-precision*) 25)))
+     (define totals (make-hash)) ; (cons number bucket) -> (vector name time count)
+     (for ([exec (in-vector (rival-profile machine 'executions))])
+       (define prec (execution-precision exec))
+       (define key (cons (execution-number exec) (- prec (remainder prec bucket-size))))
+       (define total (hash-ref! totals key (lambda () (vector (execution-name exec) 0.0 0))))
+       (vector-set! total 1 (+ (vector-ref total 1) (execution-time exec)))
+       (vector-set! total 2 (add1 (vector-ref total 2))))
+     (define keys
+       (sort (hash-keys totals)
+             (lambda (a b)
+               (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cdr a) (cdr b)))))))
+     (define summary
+       (for/vector #:length (length keys)
+                   ([key (in-list keys)])
+         (define total (hash-ref totals key))
+         (list (vector-ref total 0) (cdr key) (vector-ref total 1) (vector-ref total 2))))
+     (list summary (rival-profile machine 'bumps) (rival-profile machine 'iterations))]))
 
 (define (rival-set-profiling! machine enabled)
   (check-ok! 'rival-set-profiling! (rival_machine_set_profiling machine enabled) enabled))
