@@ -21,7 +21,7 @@ jobs:
             artifact_name: native-win32-x86_64
             lib_dir: rival-ffi/target/release
 
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             lib_name: librival_ffi.so
             artifact_name: native-x86_64-linux
             lib_dir: rival-ffi/target/x86_64-unknown-linux-gnu/release
@@ -75,7 +75,7 @@ jobs:
 
       - name: Install cargo-zigbuild (Linux)
         if: runner.os == 'Linux'
-        run: pip3 install cargo-zigbuild ziglang
+        run: pip3 install cargo-zigbuild==0.24.1 ziglang==0.17.1
 
       - name: Build rival-ffi (Windows)
         if: runner.os == 'Windows'
