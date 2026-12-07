@@ -92,6 +92,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rival-flint-sys"
+version = "0.1.0"
+dependencies = [
+ "gmp-mpfr-sys",
+]
+
+[[package]]
 name = "rival3"
 version = "0.1.0"
 dependencies = [
@@ -99,6 +106,7 @@ dependencies = [
  "gmp-mpfr-sys",
  "indexmap",
  "itertools",
+ "rival-flint-sys",
  "rug",
  "thiserror",
 ]

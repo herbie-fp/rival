@@ -1,5 +1,7 @@
 //! Wrappers around MPFR functions using the `rug` and `gmp_mpfr_sys` crates.
 //! Uses unsafe functions for ease of implementation.
+//!
+//! With the `arf` feature, FLINT's arf computes most transcendental functions.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_ulong;
@@ -8,7 +10,7 @@ use gmp_mpfr_sys::mpfr;
 use rug::Float;
 use rug::float::Round;
 
-fn to_mpfr_round(rnd: Round) -> mpfr::rnd_t {
+pub(crate) fn to_mpfr_round(rnd: Round) -> mpfr::rnd_t {
     match rnd {
         Round::Down => mpfr::rnd_t::RNDD,
         Round::Up => mpfr::rnd_t::RNDU,
@@ -19,21 +21,52 @@ fn to_mpfr_round(rnd: Round) -> mpfr::rnd_t {
 }
 
 macro_rules! mpfr_unary_op {
-    ($name:ident, $func:path) => {
+    ($name:ident, $func:path $(, $arf:ident)?) => {
         pub fn $name(input: &Float, out: &mut Float, rnd: Round) -> bool {
+            $(
+                #[cfg(feature = "arf")]
+                if let Some(exact) = crate::arf::$arf(input, out, rnd) {
+                    return exact;
+                }
+            )?
             unsafe { $func(out.as_raw_mut(), input.as_raw(), to_mpfr_round(rnd)) == 0 }
         }
     };
 }
 
 macro_rules! mpfr_binary_op {
-    ($name:ident, $func:path) => {
+    ($name:ident, $func:path $(, $arf:ident)?) => {
         pub fn $name(lhs: &Float, rhs: &Float, out: &mut Float, rnd: Round) -> bool {
+            $(
+                #[cfg(feature = "arf")]
+                if let Some(exact) = crate::arf::$arf(lhs, rhs, out, rnd) {
+                    return exact;
+                }
+            )?
             unsafe {
                 $func(
                     out.as_raw_mut(),
                     lhs.as_raw(),
                     rhs.as_raw(),
+                    to_mpfr_round(rnd),
+                ) == 0
+            }
+        }
+    };
+}
+
+macro_rules! mpfr_periodic_op {
+    ($name:ident, $func:path, $arf:ident) => {
+        pub fn $name(x: &Float, n: u64, out: &mut Float, rnd: Round) -> bool {
+            #[cfg(feature = "arf")]
+            if let Some(exact) = crate::arf::$arf(x, n, out, rnd) {
+                return exact;
+            }
+            unsafe {
+                $func(
+                    out.as_raw_mut(),
+                    x.as_raw(),
+                    n as c_ulong,
                     to_mpfr_round(rnd),
                 ) == 0
             }
@@ -53,31 +86,31 @@ mpfr_unary_op!(mpfr_cbrt, mpfr::cbrt);
 mpfr_unary_op!(mpfr_pow2, mpfr::sqr);
 
 // Exponential functions
-mpfr_unary_op!(mpfr_exp, mpfr::exp);
-mpfr_unary_op!(mpfr_exp2, mpfr::exp2);
-mpfr_unary_op!(mpfr_expm1, mpfr::expm1);
+mpfr_unary_op!(mpfr_exp, mpfr::exp, exp);
+mpfr_unary_op!(mpfr_exp2, mpfr::exp2, exp2);
+mpfr_unary_op!(mpfr_expm1, mpfr::expm1, expm1);
 
 // Logarithmic functions
-mpfr_unary_op!(mpfr_log, mpfr::log);
-mpfr_unary_op!(mpfr_log2, mpfr::log2);
-mpfr_unary_op!(mpfr_log10, mpfr::log10);
-mpfr_unary_op!(mpfr_log1p, mpfr::log1p);
+mpfr_unary_op!(mpfr_log, mpfr::log, log);
+mpfr_unary_op!(mpfr_log2, mpfr::log2, log2);
+mpfr_unary_op!(mpfr_log10, mpfr::log10, log10);
+mpfr_unary_op!(mpfr_log1p, mpfr::log1p, log1p);
 
 // Trigonometric functions
-mpfr_unary_op!(mpfr_sin, mpfr::sin);
-mpfr_unary_op!(mpfr_cos, mpfr::cos);
-mpfr_unary_op!(mpfr_tan, mpfr::tan);
-mpfr_unary_op!(mpfr_asin, mpfr::asin);
-mpfr_unary_op!(mpfr_acos, mpfr::acos);
-mpfr_unary_op!(mpfr_atan, mpfr::atan);
+mpfr_unary_op!(mpfr_sin, mpfr::sin, sin);
+mpfr_unary_op!(mpfr_cos, mpfr::cos, cos);
+mpfr_unary_op!(mpfr_tan, mpfr::tan, tan);
+mpfr_unary_op!(mpfr_asin, mpfr::asin, asin);
+mpfr_unary_op!(mpfr_acos, mpfr::acos, acos);
+mpfr_unary_op!(mpfr_atan, mpfr::atan, atan);
 
 // Hyperbolic functions
-mpfr_unary_op!(mpfr_sinh, mpfr::sinh);
-mpfr_unary_op!(mpfr_cosh, mpfr::cosh);
-mpfr_unary_op!(mpfr_tanh, mpfr::tanh);
-mpfr_unary_op!(mpfr_asinh, mpfr::asinh);
-mpfr_unary_op!(mpfr_acosh, mpfr::acosh);
-mpfr_unary_op!(mpfr_atanh, mpfr::atanh);
+mpfr_unary_op!(mpfr_sinh, mpfr::sinh, sinh);
+mpfr_unary_op!(mpfr_cosh, mpfr::cosh, cosh);
+mpfr_unary_op!(mpfr_tanh, mpfr::tanh, tanh);
+mpfr_unary_op!(mpfr_asinh, mpfr::asinh, asinh);
+mpfr_unary_op!(mpfr_acosh, mpfr::acosh, acosh);
+mpfr_unary_op!(mpfr_atanh, mpfr::atanh, atanh);
 
 // Error functions
 mpfr_unary_op!(mpfr_erf, mpfr::erf);
@@ -106,44 +139,16 @@ mpfr_binary_op!(mpfr_mul, mpfr::mul);
 mpfr_binary_op!(mpfr_div, mpfr::div);
 mpfr_binary_op!(mpfr_min, mpfr::min);
 mpfr_binary_op!(mpfr_max, mpfr::max);
-mpfr_binary_op!(mpfr_atan2, mpfr::atan2);
-mpfr_binary_op!(mpfr_pow, mpfr::pow);
+mpfr_binary_op!(mpfr_atan2, mpfr::atan2, atan2);
+mpfr_binary_op!(mpfr_pow, mpfr::pow, pow);
 mpfr_binary_op!(mpfr_hypot, mpfr::hypot);
 mpfr_binary_op!(mpfr_fmod, mpfr::fmod);
 mpfr_binary_op!(mpfr_remainder, mpfr::remainder);
 
-pub fn mpfr_cosu(x: &Float, n: u64, out: &mut Float, rnd: Round) -> bool {
-    unsafe {
-        mpfr::cosu(
-            out.as_raw_mut(),
-            x.as_raw(),
-            n as c_ulong,
-            to_mpfr_round(rnd),
-        ) == 0
-    }
-}
-
-pub fn mpfr_sinu(x: &Float, n: u64, out: &mut Float, rnd: Round) -> bool {
-    unsafe {
-        mpfr::sinu(
-            out.as_raw_mut(),
-            x.as_raw(),
-            n as c_ulong,
-            to_mpfr_round(rnd),
-        ) == 0
-    }
-}
-
-pub fn mpfr_tanu(x: &Float, n: u64, out: &mut Float, rnd: Round) -> bool {
-    unsafe {
-        mpfr::tanu(
-            out.as_raw_mut(),
-            x.as_raw(),
-            n as c_ulong,
-            to_mpfr_round(rnd),
-        ) == 0
-    }
-}
+// Periodic functions
+mpfr_periodic_op!(mpfr_cosu, mpfr::cosu, cosu);
+mpfr_periodic_op!(mpfr_sinu, mpfr::sinu, sinu);
+mpfr_periodic_op!(mpfr_tanu, mpfr::tanu, tanu);
 
 pub fn mpfr_pi(out: &mut Float, rnd: Round) -> bool {
     unsafe { mpfr::const_pi(out.as_raw_mut(), to_mpfr_round(rnd)) == 0 }

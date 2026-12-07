@@ -8,10 +8,14 @@ name = "rival_ffi"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-rival = { path = "..", package = "rival3" }
+rival = { path = "..", package = "rival3", default-features = false }
 gmp-mpfr-sys = "1.6"
 rug = "1.28"
 num_enum = { version = "0.7.6", default-features = false }
+
+[features]
+default = ["arf"]
+arf = ["rival/arf"]
 
 [build-dependencies]
 cbindgen = "0.29"

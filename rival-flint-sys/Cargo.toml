@@ -1,0 +1,11 @@
+[package]
+name = "rival-flint-sys"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Bindings to the parts of FLINT that Rival uses"
+repository = "https://github.com/herbie-fp/rival"
+links = "flint"
+
+[dependencies]
+gmp-mpfr-sys = "1.6"

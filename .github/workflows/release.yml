@@ -47,6 +47,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true
 
       - name: Install Rust (Linux / macOS)
         if: runner.os != 'Windows'
@@ -68,7 +70,10 @@ jobs:
           update: true
           path-type: inherit
           install: |
+            autoconf
+            automake
             diffutils
+            libtool
             m4
             make
             mingw-w64-x86_64-gcc

@@ -1,0 +1,3 @@
+[submodule "rival-flint-sys/flint"]
+	path = rival-flint-sys/flint
+	url = https://github.com/flintlib/flint

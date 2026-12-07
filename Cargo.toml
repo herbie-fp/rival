@@ -19,11 +19,14 @@ path = "src/bin/main.rs"
 required-features = ["cli"]
 
 [features]
+default = ["arf"]
+arf = ["dep:rival-flint-sys"]
 cli = ["dep:ascii_table"]
 
 [dependencies]
 rug = { version = "1.28", features = ["float"] }
 gmp-mpfr-sys = "1.6"
+rival-flint-sys = { path = "rival-flint-sys", optional = true }
 indexmap = "2.12"
 # TODO: remove
 itertools = "0.14.0"
