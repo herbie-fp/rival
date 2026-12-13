@@ -1,6 +1,6 @@
 //! Original runtime values retained while input instructions are reevaluated.
 
-use rug::{Float, Integer, Rational};
+use rug::{Assign, Float, Integer, Rational};
 
 use crate::{ErrorFlags, IntoIval, Ival, ParseIvalError};
 
@@ -33,9 +33,37 @@ impl Input {
         }
 
         match self {
-            Input::Bool(value) => assign_numeric!(value),
-            Input::F64(value) => assign_numeric!(value),
-            Input::Float(value) => assign_numeric!(value),
+            Input::Bool(value) => {
+                out.set_prec(2);
+                out.lo_mut().assign(*value);
+                out.hi_mut().assign(*value);
+                out.set_immovable(true, true);
+                out.set_error_flags(ErrorFlags::none());
+                Ok(())
+            }
+            Input::F64(value) => {
+                out.set_prec(f64::MANTISSA_DIGITS);
+                out.lo_mut().assign(*value);
+                out.hi_mut().assign(*value);
+                out.set_immovable(true, true);
+                out.set_error_flags(if value.is_finite() {
+                    ErrorFlags::none()
+                } else {
+                    ErrorFlags::error()
+                });
+                Ok(())
+            }
+            Input::Float(value) => {
+                out.lo_mut().clone_from(value);
+                out.hi_mut().clone_from(value);
+                out.set_immovable(true, true);
+                out.set_error_flags(if value.is_finite() {
+                    ErrorFlags::none()
+                } else {
+                    ErrorFlags::error()
+                });
+                Ok(())
+            }
             Input::Integer(value) => assign_numeric!(value),
             Input::Rational(value) => assign_numeric!(value),
             Input::Text(_) | Input::Range(_) => {
@@ -141,3 +169,55 @@ from_input!(
     u128 => Integer,
     usize => Integer,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpfr_point_keeps_source_precision() {
+        let value: Float = 1 + (Float::with_val(2048, 1) >> 1000u32);
+        let input = Input::Float(value.clone());
+        let mut out = Ival::zero(60);
+        for requested in [60, 4096] {
+            input.assign_to(requested, &mut out).unwrap();
+            assert_eq!(out.lo(), &value);
+            assert_eq!(out.hi(), &value);
+            assert_eq!(out.lo().prec(), 2048);
+            assert_eq!(out.hi().prec(), 2048);
+            assert!(out.lo_immovable() && out.hi_immovable());
+        }
+    }
+
+    #[test]
+    fn f64_point_is_exact_at_binary64_precision() {
+        for value in [f64::from_bits(1), 1.0 + f64::EPSILON, f64::INFINITY, f64::NAN] {
+            let input = Input::F64(value);
+            let mut out = Ival::zero(2);
+            input.assign_to(2, &mut out).unwrap();
+            assert_eq!(out.lo().prec(), f64::MANTISSA_DIGITS);
+            assert_eq!(out.hi().prec(), f64::MANTISSA_DIGITS);
+            assert!(out.lo_immovable() && out.hi_immovable());
+            if value.is_finite() {
+                assert_eq!(out.lo(), &value);
+                assert_eq!(out.hi(), &value);
+                assert!(!out.error_flags().total());
+            } else {
+                assert!(out.error_flags().total());
+            }
+        }
+    }
+
+    #[test]
+    fn boolean_point_is_exact_at_minimum_precision() {
+        for value in [false, true] {
+            let input = Input::Bool(value);
+            let mut out = Ival::zero(60);
+            input.assign_to(60, &mut out).unwrap();
+            assert_eq!(out.prec(), 2);
+            assert_eq!(out.lo(), &Float::with_val(2, value));
+            assert_eq!(out.hi(), &Float::with_val(2, value));
+            assert!(out.lo_immovable() && out.hi_immovable());
+        }
+    }
+}

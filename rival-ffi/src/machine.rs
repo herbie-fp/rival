@@ -67,9 +67,8 @@ unsafe fn copy_mpfr(value: mpfr_srcptr) -> Result<Float, RivalError> {
     if value.is_null() {
         return Err(RivalError::Misuse);
     }
-    let precision = u32::try_from(unsafe { mpfr::get_prec(value) })
-        .map_err(|_| RivalError::Misuse)?
-        .max(2);
+    let precision =
+        u32::try_from(unsafe { mpfr::get_prec(value) }).map_err(|_| RivalError::Misuse)?;
     let mut float = Float::new(precision);
     unsafe { mpfr::set(float.as_raw_mut(), value, mpfr::rnd_t::RNDN) };
     Ok(float)
