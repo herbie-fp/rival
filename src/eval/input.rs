@@ -23,6 +23,27 @@ impl Input {
     pub(crate) fn is_range(&self) -> bool {
         matches!(self, Self::Range(_))
     }
+
+    pub(crate) fn assign_to(&self, precision: u32, out: &mut Ival) -> Result<(), ParseIvalError> {
+        macro_rules! assign_numeric {
+            ($value:expr) => {{
+                out.assign_value(precision, $value);
+                Ok(())
+            }};
+        }
+
+        match self {
+            Input::Bool(value) => assign_numeric!(value),
+            Input::F64(value) => assign_numeric!(value),
+            Input::Float(value) => assign_numeric!(value),
+            Input::Integer(value) => assign_numeric!(value),
+            Input::Rational(value) => assign_numeric!(value),
+            Input::Text(_) | Input::Range(_) => {
+                out.clone_from(&Ival::with_val(precision, self)?);
+                Ok(())
+            }
+        }
+    }
 }
 
 /// A runtime interval specified by its lower and upper values.

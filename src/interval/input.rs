@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use rug::{Float, Integer, Rational, float::Round, ops::AssignRound};
+use rug::{float::Round, ops::AssignRound, Float, Integer, Rational};
 
 use super::Ival;
 
@@ -59,6 +59,26 @@ impl IntoIval for &String {
 }
 
 impl Ival {
+    pub(crate) fn assign_value<T>(&mut self, precision: u32, value: &T)
+    where
+        Float: for<'a> AssignRound<&'a T, Round = Round, Ordering = Ordering>,
+    {
+        self.set_prec(precision);
+        let lo_round = self.lo_mut().assign_round(value, Round::Down);
+        let hi_round = self.hi_mut().assign_round(value, Round::Up);
+        self.set_immovable(lo_round == Ordering::Equal, hi_round == Ordering::Equal);
+        self.set_error_flags(
+            if self.lo().is_nan()
+                || self.hi().is_nan()
+                || (self.lo() == self.hi() && self.lo().is_infinite())
+            {
+                super::ErrorFlags::error()
+            } else {
+                super::ErrorFlags::none()
+            },
+        );
+    }
+
     /// Enclose a scalar value at `precision` bits, rounding outwards.
     ///
     /// Accepts primitive numbers and booleans, and owned or borrowed Rug
