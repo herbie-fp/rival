@@ -35,12 +35,13 @@ pub fn evaluate_instruction(
 
     match &instruction.data {
         InstructionData::WithVal { input } => {
-            *out_reg = Ival::with_val(precision, &inputs[input.0]).map_err(|source| {
+            let value = Ival::with_val(precision, &inputs[input.0]).map_err(|source| {
                 RivalError::InputParse {
                     index: input.0,
                     source,
                 }
             })?;
+            out_reg.clone_from(&value);
         }
         Literal { value } => {
             let val = &value.0;

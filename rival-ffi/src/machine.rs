@@ -10,7 +10,7 @@ use num_enum::TryFromPrimitive;
 use rival::{
     Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy,
 };
-use rug::{Float, Rational};
+use rug::{Assign, Float, Rational};
 use std::ffi::{CStr, c_char};
 
 pub struct RivalMachine {
@@ -162,16 +162,18 @@ unsafe fn machine_hints<'a>(
 }
 
 fn write_outputs(machine: &mut RivalMachine, outputs: &[Ival], out: &mut [mpfr_srcptr]) {
-    machine.mpfr_outputs = outputs
-        .iter()
-        .map(|val| {
-            if val.error_flags().total() {
-                Float::with_val(2, rug::float::Special::Nan)
-            } else {
-                val.lo().clone()
-            }
-        })
-        .collect();
+    machine
+        .mpfr_outputs
+        .resize_with(outputs.len(), || Float::new(2));
+    for (slot, val) in machine.mpfr_outputs.iter_mut().zip(outputs) {
+        if val.error_flags().total() {
+            slot.set_prec(2);
+            slot.assign(f64::NAN);
+        } else {
+            slot.set_prec(val.lo().prec());
+            slot.assign(val.lo());
+        }
+    }
     for (slot, value) in out.iter_mut().zip(&machine.mpfr_outputs) {
         *slot = value.as_raw();
     }
