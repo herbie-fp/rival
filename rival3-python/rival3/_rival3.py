@@ -13,6 +13,7 @@ import platform
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from threading import Lock
 from typing import Mapping, Optional, Sequence
 
 from ._expressions import Expression, _require
@@ -581,6 +582,8 @@ class Machine:
             lower = 0 if name == "profile_capacity" else 1
             if not lower <= value <= upper:
                 raise ValueError(f"{name} must be between {lower} and {upper}")
+        # Native calls release the GIL and return pointers owned by this machine.
+        self._lock = Lock()
         self._max_precision = max_precision
         self._profile_capacity = profile_capacity
         self._identity = object()
@@ -612,18 +615,22 @@ class Machine:
         return variable
 
     def real_var(self, name):
-        return self._variable(name, "real")
+        with self._lock:
+            return self._variable(name, "real")
 
     def real_vars(self, *names):
         """Declare multiple real variables and return them in declaration order."""
-        return tuple(self.real_var(name) for name in names)
+        with self._lock:
+            return tuple(self._variable(name, "real") for name in names)
 
     def bool_var(self, name):
-        return self._variable(name, "bool")
+        with self._lock:
+            return self._variable(name, "bool")
 
     def bool_vars(self, *names):
         """Declare multiple boolean variables and return them in declaration order."""
-        return tuple(self.bool_var(name) for name in names)
+        with self._lock:
+            return tuple(self._variable(name, "bool") for name in names)
 
     def _rebuild(self, variables, outputs):
         replacement = _compile(variables, outputs, self._max_precision, self._profile_capacity)
@@ -639,20 +646,22 @@ class Machine:
 
     def add(self, expr, *, dtype):
         """Register an output and recompile all outputs; failure leaves state intact."""
-        self._check_open()
-        output = _Output(expr, dtype=dtype)
-        if expr._owner is not None and expr._owner is not self._identity:
-            raise ValueError("Expression belongs to a different machine")
-        outputs = [*self._outputs, output]
-        self._rebuild(self._vars, outputs)
-        self._outputs = outputs
+        with self._lock:
+            self._check_open()
+            output = _Output(expr, dtype=dtype)
+            if expr._owner is not None and expr._owner is not self._identity:
+                raise ValueError("Expression belongs to a different machine")
+            outputs = [*self._outputs, output]
+            self._rebuild(self._vars, outputs)
+            self._outputs = outputs
 
     def apply(self, *point):
         """Evaluate inputs in variable declaration order."""
-        self._check_open()
-        if self._compiled is None:
-            raise RuntimeError("Machine has no output expressions")
-        return self._compiled.apply(*point)
+        with self._lock:
+            self._check_open()
+            if self._compiled is None:
+                raise RuntimeError("Machine has no output expressions")
+            return self._compiled.apply(*point)
 
     @property
     def variables(self):
@@ -680,44 +689,49 @@ class Machine:
 
     @property
     def profiling_enabled(self):
-        self._check_open()
-        return self._profiling
+        with self._lock:
+            self._check_open()
+            return self._profiling
 
     @profiling_enabled.setter
     def profiling_enabled(self, enabled):
-        self._check_open()
-        enabled = bool(enabled)
-        if self._compiled is not None:
-            self._compiled.profiling_enabled = enabled
-        self._profiling = enabled
+        with self._lock:
+            self._check_open()
+            enabled = bool(enabled)
+            if self._compiled is not None:
+                self._compiled.profiling_enabled = enabled
+            self._profiling = enabled
 
     @property
     def profiling_info(self):
-        self._check_open()
-        return [] if self._compiled is None else self._compiled.profiling_info
+        with self._lock:
+            self._check_open()
+            return [] if self._compiled is None else self._compiled.profiling_info
 
     def reset_profiling(self):
-        self._check_open()
-        if self._compiled is not None:
-            self._compiled.reset_profiling()
+        with self._lock:
+            self._check_open()
+            if self._compiled is not None:
+                self._compiled.reset_profiling()
 
     def close(self):
-        if self._compiled is not None:
-            self._compiled.close()
-            self._compiled = None
-        self._closed = True
+        with self._lock:
+            if self._compiled is not None:
+                self._compiled.close()
+                self._compiled = None
+            self._closed = True
 
     def __enter__(self):
-        self._check_open()
-        return self
+        with self._lock:
+            self._check_open()
+            return self
 
     def __exit__(self, *_exc):
         self.close()
 
     def __del__(self):
-        compiled = getattr(self, "_compiled", None)
-        if compiled is not None:
-            compiled.close()
+        if getattr(self, "_compiled", None) is not None:
+            self.close()
 
     def __repr__(self):
         variables = "\n".join(f"        {var}: {var.type}," for var in self._vars)
