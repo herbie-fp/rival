@@ -3,19 +3,18 @@ use crate::expr::{RivalExpr, RivalExprBuilder};
 use crate::options::RivalMachineOptions;
 use crate::profile::InstructionNames;
 use crate::{
-    DiscTypeCode, OutputPolicyCode, RivalError, c_slice, c_slice_mut, mpfr_srcptr, status,
+    c_slice, c_slice_mut, mpfr_srcptr, status, DiscTypeCode, OutputPolicyCode, RivalError,
 };
 use gmp_mpfr_sys::mpfr;
 use num_enum::TryFromPrimitive;
-use rival::{
-    Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy,
-};
+use rival::{Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy};
 use rug::{Assign, Float, Rational};
-use std::ffi::{CStr, c_char};
+use std::ffi::{c_char, CStr};
 
 pub struct RivalMachine {
     pub(crate) machine: Machine<RivalDiscretization>,
     mpfr_outputs: Vec<Float>,
+    input_buffer: Vec<Input>,
     pub(crate) instruction_names: InstructionNames,
     pub(crate) n_vars: usize,
     pub(crate) n_exprs: usize,
@@ -222,6 +221,7 @@ pub unsafe extern "C" fn rival_machine_new(
         let machine = Box::new(RivalMachine {
             machine,
             mpfr_outputs: Vec::new(),
+            input_buffer: Vec::new(),
             instruction_names,
             n_vars,
             n_exprs,
@@ -281,13 +281,19 @@ pub unsafe extern "C" fn rival_machine_apply_mpfr_to_mpfr(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs: Vec<Input> = args
-            .iter()
-            .map(|&ptr| unsafe { copy_mpfr(ptr).map(Input::from) })
-            .collect::<Result<_, _>>()?;
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, max_iterations as usize, policy)?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        for &ptr in args {
+            machine
+                .input_buffer
+                .push(Input::from(unsafe { copy_mpfr(ptr) }?));
+        }
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
+            hints,
+            max_iterations as usize,
+            policy,
+        )?;
         write_outputs(machine, &outputs, out);
         Ok(())
     })
@@ -316,13 +322,17 @@ pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs = args
-            .iter()
-            .map(|input| unsafe { parse_input(input) })
-            .collect::<Result<Vec<_>, _>>()?;
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, max_iterations as usize, policy)?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        for input in args {
+            machine.input_buffer.push(unsafe { parse_input(input) }?);
+        }
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
+            hints,
+            max_iterations as usize,
+            policy,
+        )?;
         write_outputs(machine, &outputs, out);
         Ok(())
     })
@@ -351,10 +361,17 @@ pub unsafe extern "C" fn rival_machine_apply_f64_to_mpfr(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs: Vec<Input> = args.iter().copied().map(Input::from).collect();
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, max_iterations as usize, policy)?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        machine
+            .input_buffer
+            .extend(args.iter().copied().map(Input::from));
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
+            hints,
+            max_iterations as usize,
+            policy,
+        )?;
         write_outputs(machine, &outputs, out);
         Ok(())
     })
@@ -381,10 +398,17 @@ pub unsafe extern "C" fn rival_machine_apply_f64_to_f64(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs: Vec<Input> = args.iter().copied().map(Input::from).collect();
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, max_iterations as usize, policy)?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        machine
+            .input_buffer
+            .extend(args.iter().copied().map(Input::from));
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
+            hints,
+            max_iterations as usize,
+            policy,
+        )?;
         write_f64_outputs(&outputs, machine.machine.discretization(), out);
         Ok(())
     })
@@ -413,16 +437,19 @@ pub unsafe extern "C" fn rival_machine_analyze_mpfr(
         let hints = unsafe { machine_hints(machine, hints)? };
         let rect = unsafe { c_slice(rect, 2 * n_args)? };
 
-        let bounds = rect
-            .chunks_exact(2)
-            .map(|pair| {
-                let lo = unsafe { copy_mpfr(pair[0])? };
-                let hi = unsafe { copy_mpfr(pair[1])? };
-                Ok(Input::from(InputRange::new(lo, hi)))
-            })
-            .collect::<Result<Vec<_>, RivalError>>()?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(n_args);
+        for pair in rect.chunks_exact(2) {
+            let lo = unsafe { copy_mpfr(pair[0])? };
+            let hi = unsafe { copy_mpfr(pair[1])? };
+            machine
+                .input_buffer
+                .push(Input::from(InputRange::new(lo, hi)));
+        }
         let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
+            machine
+                .machine
+                .analyze_with_hints(&machine.input_buffer, hints, policy)?;
 
         write_analysis(
             &failure,
@@ -462,17 +489,18 @@ pub unsafe extern "C" fn rival_machine_analyze(
         let hints = unsafe { machine_hints(machine, hints)? };
         let n_bounds = n_args.checked_mul(2).ok_or(RivalError::Misuse)?;
         let bounds = unsafe { c_slice(bounds, n_bounds)? };
-        let bounds = bounds
-            .chunks_exact(2)
-            .map(|pair| unsafe {
-                Ok(Input::from(InputRange::new(
-                    parse_input(&pair[0])?,
-                    parse_input(&pair[1])?,
-                )))
-            })
-            .collect::<Result<Vec<_>, RivalError>>()?;
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(n_args);
+        for pair in bounds.chunks_exact(2) {
+            machine.input_buffer.push(Input::from(InputRange::new(
+                unsafe { parse_input(&pair[0])? },
+                unsafe { parse_input(&pair[1])? },
+            )));
+        }
         let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
+            machine
+                .machine
+                .analyze_with_hints(&machine.input_buffer, hints, policy)?;
         write_analysis(
             &failure,
             converged,
@@ -508,12 +536,17 @@ pub unsafe extern "C" fn rival_machine_analyze_f64(
         let hints = unsafe { machine_hints(machine, hints)? };
         let n_bounds = n_args.checked_mul(2).ok_or(RivalError::Misuse)?;
         let bounds = unsafe { c_slice(bounds, n_bounds)? };
-        let bounds: Vec<Input> = bounds
-            .chunks_exact(2)
-            .map(|pair| Input::from(InputRange::new(pair[0], pair[1])))
-            .collect();
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(n_args);
+        for pair in bounds.chunks_exact(2) {
+            machine
+                .input_buffer
+                .push(Input::from(InputRange::new(pair[0], pair[1])));
+        }
         let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
+            machine
+                .machine
+                .analyze_with_hints(&machine.input_buffer, hints, policy)?;
         write_analysis(
             &failure,
             converged,
