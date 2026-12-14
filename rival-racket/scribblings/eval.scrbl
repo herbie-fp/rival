@@ -72,13 +72,12 @@ preconditions, tests, @code{try}/@code{catch} blocks, and others.
 @section{Intervals}
 
 @defstruct*[ival
-  ([lo (or/c bigfloat? boolean?)]
-   [hi (or/c bigfloat? boolean?)])]{
+  ([lo (or/c real? string? bigfloat? boolean?)]
+   [hi (or/c real? string? bigfloat? boolean?)])]{
 An interval with endpoints @racket[lo] and @racket[hi].
-The general analysis API accepts the same endpoint values as @racket[rival-apply]:
-strings, exact or inexact real numbers, booleans, and @racket[bigfloat?]
-values. The @racket[rival-analyze/mpfr] and @racket[rival-analyze/f64]
-variants require bigfloat and flonum endpoints, respectively.
+The analysis API accepts strings, real numbers, booleans, and
+@racket[bigfloat?] values as endpoints. This struct is used for input ranges
+and for the boolean result of analysis.
 For boolean intervals returned by @racket[rival-analyze], a true
 @racket[lo] means definite failure; otherwise, a true @racket[hi]
 means possible failure.
@@ -197,23 +196,6 @@ when analysis must use this policy.
 }
 
 @defproc[
-  (rival-apply/mpfr
-    [machine rival-machine?]
-    [point (vectorof bigfloat?)]
-    [hints (or/c rival-hints? #f) #f]
-    [#:partial? partial? any/c #f])
-  (vectorof (or/c bigfloat? 'invalid))]{
-Like @racket[rival-apply], but accepts only bigfloat inputs and uses the native
-MPFR input API. Each valid output is an unconverted bigfloat endpoint at its
-full working precision; invalid outputs are @racket['invalid] when
-@racket[#:partial? #t] permits them. The discretization's @racket[convert]
-procedure is not called. Returned bigfloats are independent copies and remain
-valid across later calls to the machine. Convergence still uses the compiled
-discretization; the bigfloat is not necessarily correctly rounded to an
-arbitrary different output type.
-}
-
-@defproc[
   (rival-apply/f64
     [machine rival-machine?]
     [point (vectorof (or/c flonum? boolean?))]
@@ -276,27 +258,8 @@ likely sufficient for most use cases.
   ival?]{
 Returns a boolean @racket[ival?] describing all-outputs-required failure over
 the supplied @racket[input-ranges], using the endpoint interpretation
-described above.
-}
-
-@defproc[
-  (rival-analyze/mpfr
-    [machine rival-machine?]
-    [input-ranges (vectorof ival?)]
-    [#:partial? partial? any/c #f])
-  ival?]{
-Like @racket[rival-analyze], but accepts only @racket[bigfloat?]
-endpoints and passes them directly to Rival's MPFR API.
-}
-
-@defproc[
-  (rival-analyze/f64
-    [machine rival-machine?]
-    [input-ranges (vectorof ival?)]
-    [#:partial? partial? any/c #f])
-  ival?]{
-Like @racket[rival-analyze], but accepts only @racket[flonum?]
-endpoints and uses Rival's f64 API.
+described above. Each input is still an @racket[ival?]; its lower and upper
+fields may be strings, real numbers, booleans, or @racket[bigfloat?] values.
 }
 
 @defproc[
@@ -312,26 +275,6 @@ result (a boolean @racket[ival?]), an opaque @racket[rival-hints?]
 value (or @racket[#f]) that can be passed to subsequent calls to
 @racket[rival-analyze-with-hints] or @racket[rival-apply], and a
 boolean indicating whether the analysis converged.
-}
-
-@defproc[
-  (rival-analyze-with-hints/mpfr
-    [machine rival-machine?]
-    [input-ranges (vectorof ival?)]
-    [hints (or/c rival-hints? #f) #f]
-    [#:partial? partial? any/c #f])
-  (list/c ival? (or/c rival-hints? #f) boolean?)]{
-The MPFR-endpoint counterpart of @racket[rival-analyze-with-hints].
-}
-
-@defproc[
-  (rival-analyze-with-hints/f64
-    [machine rival-machine?]
-    [input-ranges (vectorof ival?)]
-    [hints (or/c rival-hints? #f) #f]
-    [#:partial? partial? any/c #f])
-  (list/c ival? (or/c rival-hints? #f) boolean?)]{
-The f64-endpoint counterpart of @racket[rival-analyze-with-hints].
 }
 
 @defproc[(rival-hints? [v any/c]) boolean?]{

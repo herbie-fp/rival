@@ -58,13 +58,6 @@ impl Input {
         precision: u32,
         out: &mut Ival,
     ) -> Result<(), ParseIvalError> {
-        macro_rules! assign_numeric {
-            ($value:expr) => {{
-                out.assign_value(precision, $value);
-                Ok(())
-            }};
-        }
-
         match self {
             Input::Bool(value) => {
                 out.set_prec(2);
@@ -97,8 +90,14 @@ impl Input {
                 });
                 Ok(())
             }
-            Input::Integer(value) => assign_numeric!(value),
-            Input::Rational(value) => assign_numeric!(value),
+            Input::Integer(value) => {
+                out.assign_value(precision, value);
+                Ok(())
+            }
+            Input::Rational(value) => {
+                out.assign_value(precision, value);
+                Ok(())
+            }
             Input::Text(_) => {
                 out.set_prec(precision);
                 let lo_round = assign_endpoint(self, out.lo_mut(), precision, Round::Down)?;
