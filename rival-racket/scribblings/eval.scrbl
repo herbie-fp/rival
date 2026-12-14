@@ -72,8 +72,8 @@ preconditions, tests, @code{try}/@code{catch} blocks, and others.
 @section{Intervals}
 
 @defstruct*[ival
-  ([lo any/c]
-   [hi any/c])]{
+  ([lo (or/c bigfloat? boolean?)]
+   [hi (or/c bigfloat? boolean?)])]{
 An interval with endpoints @racket[lo] and @racket[hi].
 The general analysis API accepts the same endpoint values as @racket[rival-apply]:
 strings, exact or inexact real numbers, booleans, and @racket[bigfloat?]

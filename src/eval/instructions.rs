@@ -60,7 +60,7 @@ pub struct Instruction {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum InstructionData {
     /// Convert a runtime input slot to an interval at this instruction's precision.
-    WithVal {
+    LoadInput {
         input: InputIndex,
     },
     Literal {
@@ -149,7 +149,7 @@ impl InstructionData {
     /// Visit each input register index for this payload variant
     pub fn for_each_input(&self, mut f: impl FnMut(usize)) {
         match self {
-            InstructionData::WithVal { .. }
+            InstructionData::LoadInput { .. }
             | InstructionData::Literal { .. }
             | InstructionData::Rational { .. }
             | InstructionData::Constant { .. } => {}
@@ -186,7 +186,7 @@ impl InstructionData {
     /// Return an operation name for profiling/debugging
     pub fn name_static(&self) -> &'static str {
         match self {
-            InstructionData::WithVal { .. } => "with_val",
+            InstructionData::LoadInput { .. } => "load_input",
             InstructionData::Literal { .. } => "literal",
             InstructionData::Rational { .. } => "rational",
             InstructionData::Constant { op } => name_of_constant(*op),

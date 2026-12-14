@@ -20,8 +20,8 @@ pub fn evaluate_instruction(
     // Split registers so we can mutate out_reg while reading inputs.
     let (before, rest) = registers.split_at_mut(out);
     let (out_reg, after) = rest.split_first_mut().expect("Invalid register index");
-    // WithVal sets its own precision when it writes the input.
-    if !matches!(instruction.data, WithVal { .. }) {
+    // LoadInput sets its own precision when it writes the input.
+    if !matches!(instruction.data, LoadInput { .. }) {
         out_reg.set_prec(precision);
     }
 
@@ -35,9 +35,9 @@ pub fn evaluate_instruction(
     };
 
     match &instruction.data {
-        InstructionData::WithVal { input } => {
+        InstructionData::LoadInput { input } => {
             inputs[input.0]
-                .assign_to(precision, out_reg)
+                .assign_to_ival(precision, out_reg)
                 .map_err(|source| RivalError::InputParse {
                     index: input.0,
                     source,

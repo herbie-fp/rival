@@ -13,7 +13,7 @@ pub struct ParseIvalError;
 
 /// A scalar value that can be enclosed at a requested precision.
 ///
-/// Used by [`Ival::with_val`]. Numeric implementations cannot fail to parse;
+/// Used by [`Ival::from_value`]. Numeric implementations cannot fail to parse;
 /// strings return [`ParseIvalError`] for malformed values.
 pub trait IntoIval {
     fn into_ival(self, precision: u32) -> Result<Ival, ParseIvalError>;
@@ -102,16 +102,16 @@ impl Ival {
     /// use rival::Ival;
     /// use rug::Rational;
     /// let value = Rational::from((1, 3));
-    /// let interval = Ival::with_val(53, &value).unwrap();
+    /// let interval = Ival::from_value(53, &value).unwrap();
     /// assert!(interval.lo() < &value);
     /// assert!(interval.hi() > &value);
     ///
-    /// assert_eq!(interval, Ival::with_val(53, "1/3").unwrap());
-    /// let interval = Ival::with_val(53, "1e330").unwrap();
+    /// assert_eq!(interval, Ival::from_value(53, "1/3").unwrap());
+    /// let interval = Ival::from_value(53, "1e330").unwrap();
     /// assert!(interval.lo().is_finite());
     /// assert!(interval.hi().is_finite());
     /// ```
-    pub fn with_val<T: IntoIval>(precision: u32, value: T) -> Result<Self, ParseIvalError> {
+    pub fn from_value<T: IntoIval>(precision: u32, value: T) -> Result<Self, ParseIvalError> {
         value.into_ival(precision)
     }
 
@@ -134,8 +134,8 @@ where
 fn parse(precision: u32, text: &str) -> Result<Ival, ParseIvalError> {
     let text = text.trim();
     match text {
-        "true" => return Ival::with_val(precision, true),
-        "false" => return Ival::with_val(precision, false),
+        "true" => return Ival::from_value(precision, true),
+        "false" => return Ival::from_value(precision, false),
         _ => {}
     }
     if let Some((numerator, denominator)) = text.split_once('/') {
@@ -150,7 +150,7 @@ fn parse(precision: u32, text: &str) -> Result<Ival, ParseIvalError> {
         if denominator == 0 {
             return Err(ParseIvalError);
         }
-        return Ival::with_val(precision, Rational::from((numerator, denominator)));
+        return Ival::from_value(precision, Rational::from((numerator, denominator)));
     }
     // Rug's deferred parse value is consumed when rounded, so parse each
     // endpoint independently rather than rounding a rounded Float again.

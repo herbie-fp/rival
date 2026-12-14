@@ -67,7 +67,7 @@ impl<'a> Optimizer<'a> {
     /// Lower a source register, rewriting the operation at its root.
     fn optimize(&mut self, register: usize) -> usize {
         if register < self.source.arguments.len() {
-            return self.insert(InstructionData::WithVal {
+            return self.insert(InstructionData::LoadInput {
                 input: InputIndex(register),
             });
         }
@@ -96,7 +96,7 @@ impl<'a> Optimizer<'a> {
     /// `log(exp(x)) => x`, leaves that argument at the root of the result.
     fn promote(&mut self, register: usize) -> usize {
         if register < self.source.arguments.len() {
-            return self.insert(InstructionData::WithVal {
+            return self.insert(InstructionData::LoadInput {
                 input: InputIndex(register),
             });
         }
