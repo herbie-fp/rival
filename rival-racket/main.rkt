@@ -688,41 +688,30 @@
     ['maybe_invalid (ival #f #t)]
     ['invalid (ival #t #t)]))
 
-(define (finish-analysis-with-hints who machine rect hints partial? proc)
-  (check-hints! who machine hints)
-  (define-values (status analysis converged hints-ptr)
-    (proc))
-  (check-ok! who status rect)
-  (define new-hints (rival-hints hints-ptr machine))
-  (register-finalizer new-hints free-hints)
-  (list (analysis->ival analysis) new-hints converged))
-
-(define (finish-analysis who rect proc)
-  (define-values (status analysis) (proc))
-  (check-ok! who status rect)
-  (analysis->ival analysis))
-
 ;;;;;;;;;;;;;;;;;;;;;; GENERAL ;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Typed Rival endpoints (text, f64, booleans, integers, or MPFR).
 (define (rival-analyze-with-hints machine rect [hints #f] #:partial? [partial? #f])
-  (finish-analysis-with-hints
-   'rival-analyze-with-hints machine rect hints partial?
-   (lambda ()
-     (call-with-rival-rect
-      'rival-analyze-with-hints machine rect
-      (lambda (bounds n-args)
-        (rival_machine_analyze machine bounds n-args hints (output-policy partial?)))))))
+  (check-hints! 'rival-analyze-with-hints machine hints)
+  (define-values (status analysis converged hints-ptr)
+    (call-with-rival-rect
+     'rival-analyze-with-hints machine rect
+     (lambda (bounds n-args)
+       (rival_machine_analyze machine bounds n-args hints (output-policy partial?)))))
+  (check-ok! 'rival-analyze-with-hints status rect)
+  (define new-hints (rival-hints hints-ptr machine))
+  (register-finalizer new-hints free-hints)
+  (list (analysis->ival analysis) new-hints converged))
 
 (define (rival-analyze machine rect #:partial? [partial? #f])
-  (finish-analysis
-   'rival-analyze rect
-   (lambda ()
-     (call-with-rival-rect
-      'rival-analyze machine rect
-      (lambda (bounds n-args)
-        (rival_machine_analyze/no-hints machine bounds n-args
-                                        (output-policy partial?)))))))
+  (define-values (status analysis)
+    (call-with-rival-rect
+     'rival-analyze machine rect
+     (lambda (bounds n-args)
+       (rival_machine_analyze/no-hints machine bounds n-args
+                                       (output-policy partial?)))))
+  (check-ok! 'rival-analyze status rect)
+  (analysis->ival analysis))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
