@@ -4,7 +4,6 @@ use rug::{
     ops::{AssignRound, NegAssign},
 };
 
-use crate::mpfr::zero;
 use std::mem;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -106,6 +105,16 @@ impl Clone for Ival {
     }
 }
 
+/// What a function is applied to: the endpoints of an interval, each with
+/// its movability, and the error flags of the result. Borrowed, so that
+/// clamping an interval to a function's domain copies nothing.
+#[derive(Clone, Copy)]
+pub(crate) struct Operand<'a> {
+    pub(crate) lo: (&'a Float, bool),
+    pub(crate) hi: (&'a Float, bool),
+    pub(crate) err: ErrorFlags,
+}
+
 /// Flags indicating whether invalid inputs were discarded during computation.
 ///
 /// When an interval contains invalid inputs to some function (e.g.,
@@ -121,6 +130,9 @@ impl Clone for Ival {
 pub struct ErrorFlags {
     pub(crate) partial: bool,
     pub(crate) total: bool,
+    // The partial error comes from an immovable endpoint, so no precision
+    // can clear it.
+    pub(crate) immovable: bool,
 }
 
 impl Endpoint {
@@ -333,45 +345,58 @@ impl Ival {
         }
     }
 
-    // The following helpers mirror previous clamp logic.
-    pub(crate) fn clamp(&mut self, lo: Float, hi: Float) {
-        let x_lo = self.lo.as_float();
-        let x_hi = self.hi.as_float();
-
-        self.err = ErrorFlags::new(
-            self.err.partial || x_lo < &lo || x_hi > &hi,
-            self.err.total || x_hi < &lo || x_lo > &hi,
-        );
-
-        if lo.is_zero() && x_hi.is_zero() {
-            self.lo.val = OrdFloat::from(zero(self.prec()));
-            self.hi.val = OrdFloat::from(zero(self.prec()));
-        } else {
-            if x_lo < &lo {
-                self.lo.val = OrdFloat::from(lo)
-            }
-
-            if x_hi > &hi {
-                self.hi.val = OrdFloat::from(hi);
-            }
+    pub(crate) fn operand(&self) -> Operand<'_> {
+        Operand {
+            lo: (self.lo.as_float(), self.lo.immovable),
+            hi: (self.hi.as_float(), self.hi.immovable),
+            err: self.err,
         }
     }
 
-    pub(crate) fn clamp_strict(&mut self, lo: Float, hi: Float) {
+    pub(crate) fn clamp<'a>(&'a self, lo: &'a Float, hi: &'a Float) -> Operand<'a> {
+        self.clamp_to(lo, hi, false)
+    }
+
+    pub(crate) fn clamp_strict<'a>(&'a self, lo: &'a Float, hi: &'a Float) -> Operand<'a> {
+        self.clamp_to(lo, hi, true)
+    }
+
+    fn clamp_to<'a>(&'a self, lo: &'a Float, hi: &'a Float, strict: bool) -> Operand<'a> {
         let x_lo = self.lo.as_float();
         let x_hi = self.hi.as_float();
+        // A strict clamp also discards the bounds themselves.
+        let (below, above) = if strict {
+            (x_lo <= lo, x_hi >= hi)
+        } else {
+            (x_lo < lo, x_hi > hi)
+        };
+        let nothing_left = if strict {
+            x_hi <= lo || x_lo >= hi
+        } else {
+            x_hi < lo || x_lo > hi
+        };
+        let err = ErrorFlags {
+            partial: self.err.partial || below || above,
+            total: self.err.total || nothing_left,
+            immovable: self.err.immovable
+                || (below && self.lo.immovable)
+                || (above && self.hi.immovable),
+        };
 
-        self.err = ErrorFlags::new(
-            self.err.partial || x_lo <= &lo || x_hi >= &hi,
-            self.err.total || x_hi <= &lo || x_lo >= &hi,
-        );
-
-        if x_lo < &lo {
-            self.lo.val = OrdFloat::from(lo)
-        }
-
-        if x_hi > &hi {
-            self.hi.val = OrdFloat::from(hi);
+        let flat = !strict && lo.is_zero() && x_hi.is_zero();
+        Operand {
+            lo: (if flat || x_lo < lo { lo } else { x_lo }, self.lo.immovable),
+            hi: (
+                if flat {
+                    lo
+                } else if x_hi > hi {
+                    hi
+                } else {
+                    x_hi
+                },
+                self.hi.immovable,
+            ),
+            err,
         }
     }
 
@@ -394,7 +419,11 @@ impl Ival {
 
 impl ErrorFlags {
     pub fn new(partial: bool, total: bool) -> Self {
-        ErrorFlags { partial, total }
+        ErrorFlags {
+            partial,
+            total,
+            immovable: false,
+        }
     }
 
     pub fn none() -> Self {
@@ -416,11 +445,20 @@ impl ErrorFlags {
     }
 
     pub(crate) fn union(&self, other: &ErrorFlags) -> ErrorFlags {
-        ErrorFlags::new(self.partial || other.partial, self.total || other.total)
+        ErrorFlags {
+            partial: self.partial || other.partial,
+            total: self.total || other.total,
+            immovable: self.immovable || other.immovable,
+        }
     }
 
     pub(crate) fn union_disjoint(&self, other: &ErrorFlags) -> ErrorFlags {
-        ErrorFlags::new(self.partial || other.partial, self.total && other.total)
+        ErrorFlags {
+            partial: self.partial || other.partial,
+            total: self.total && other.total,
+            // More precision may rule out either side, and its error with it.
+            immovable: self.immovable && other.immovable,
+        }
     }
 }
 

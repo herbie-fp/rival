@@ -1,41 +1,104 @@
 //! Core interval operations.
 
-use super::value::{Endpoint, ErrorFlags, Ival, IvalClass, classify};
+use super::value::{Endpoint, ErrorFlags, Ival, IvalClass, Operand, classify};
 use crate::mpfr::{
-    Overflow, inf, mpfr_abs, mpfr_acos, mpfr_acosh, mpfr_asin, mpfr_asinh, mpfr_atan, mpfr_atan2,
+    Overflow, mpfr_abs, mpfr_acos, mpfr_acosh, mpfr_asin, mpfr_asinh, mpfr_atan, mpfr_atan2,
     mpfr_atanh, mpfr_cbrt, mpfr_ceil, mpfr_cmpabs, mpfr_cosh, mpfr_erf, mpfr_erfc, mpfr_exp,
     mpfr_exp2, mpfr_expm1, mpfr_floor, mpfr_log, mpfr_log1p, mpfr_log2, mpfr_log10, mpfr_max,
     mpfr_min, mpfr_neg, mpfr_pi, mpfr_rint, mpfr_round, mpfr_sign, mpfr_sinh, mpfr_sqrt, mpfr_tanh,
     mpfr_trunc, with_overflow_threshold, zero,
 };
-use rug::{Assign, Float, float::Round, ops::NegAssign};
+use rug::{
+    Assign, Float,
+    float::{MiniFloat, Round, Special},
+    ops::NegAssign,
+};
+
+// The bounds of function domains.
+static ZERO: MiniFloat = MiniFloat::new();
+static ONE: MiniFloat = MiniFloat::const_from_i8(1);
+static NEG_ONE: MiniFloat = MiniFloat::const_from_i8(-1);
+static INF: MiniFloat = MiniFloat::const_from_special(Special::Infinity);
 
 impl Ival {
     /// Lift a (weakly) monotonic MPFR function to a function on intervals.
     ///
     /// A weakly monotonic function is one where larger inputs produce
     /// larger (or equal) outputs. Note that if a non-monotonic function
-    /// is passed, the results will not be sound.
+    /// is passed, the results will not be sound. The function must round
+    /// correctly in the direction it is given and return whether its
+    /// result is exact.
     pub fn monotonic_assign<F>(&mut self, mpfr_func: &F, a: &Ival)
     where
         F: Fn(&Float, &mut Float, Round) -> bool,
     {
-        self.lo.immovable = endpoint_unary(mpfr_func, &a.lo, self.lo.as_float_mut(), Round::Down);
-        self.hi.immovable = endpoint_unary(mpfr_func, &a.hi, self.hi.as_float_mut(), Round::Up);
-        self.err = a.err;
+        self.monotonic_at(mpfr_func, a.operand());
     }
 
     /// Lift a (weakly) co-monotonic MPFR function to a function on intervals.
     ///
     /// A weakly co-monotonic function is one where larger inputs produce
     /// smaller (or equal) outputs. Note that if a non-co-monotonic function
-    /// is passed, the results will not be sound.
+    /// is passed, the results will not be sound. The function must round
+    /// correctly in the direction it is given and return whether its
+    /// result is exact.
     pub fn comonotonic_assign<F>(&mut self, mpfr_func: &F, a: &Ival)
     where
         F: Fn(&Float, &mut Float, Round) -> bool,
     {
-        self.lo.immovable = endpoint_unary(mpfr_func, &a.hi, self.lo.as_float_mut(), Round::Down);
-        self.hi.immovable = endpoint_unary(mpfr_func, &a.lo, self.hi.as_float_mut(), Round::Up);
+        self.comonotonic_at(mpfr_func, a.operand());
+    }
+
+    fn monotonic_at<F>(&mut self, mpfr_func: &F, x: Operand)
+    where
+        F: Fn(&Float, &mut Float, Round) -> bool,
+    {
+        self.round_endpoints(mpfr_func, x.lo, x.hi);
+        self.err = x.err;
+    }
+
+    fn comonotonic_at<F>(&mut self, mpfr_func: &F, x: Operand)
+    where
+        F: Fn(&Float, &mut Float, Round) -> bool,
+    {
+        self.round_endpoints(mpfr_func, x.hi, x.lo);
+        self.err = x.err;
+    }
+
+    // Sets the low endpoint to `f(lo)` rounded down and the high one to
+    // `f(hi)` rounded up. `f` rounds correctly and reports exactness, so when
+    // `lo` and `hi` are one number, its two roundings are equal or neighbors.
+    fn round_endpoints<F>(
+        &mut self,
+        f: &F,
+        (lo, lo_immovable): (&Float, bool),
+        (hi, hi_immovable): (&Float, bool),
+    ) where
+        F: Fn(&Float, &mut Float, Round) -> bool,
+    {
+        let lo_exact = f(lo, self.lo.as_float_mut(), Round::Down);
+        let hi_exact = if lo == hi && lo.is_sign_negative() == hi.is_sign_negative() {
+            self.hi.as_float_mut().assign(self.lo.as_float());
+            if !lo_exact {
+                self.hi.as_float_mut().next_up();
+            }
+            lo_exact
+        } else {
+            f(hi, self.hi.as_float_mut(), Round::Up)
+        };
+        self.lo.immovable = lo_immovable && lo_exact;
+        self.hi.immovable = hi_immovable && hi_exact;
+    }
+
+    // Lifts a function that rounds to an integer. These ignore the rounding
+    // mode and report whether their input was an integer, not whether their
+    // result is exact, so each endpoint needs its own call.
+    fn step_assign<F>(&mut self, mpfr_func: &F, a: &Ival)
+    where
+        F: Fn(&Float, &mut Float, Round) -> bool,
+    {
+        self.lo.immovable = endpoint_unary(mpfr_func, &a.lo, self.lo.as_float_mut(), Round::Down);
+        self.hi.immovable = endpoint_unary(mpfr_func, &a.hi, self.hi.as_float_mut(), Round::Up);
         self.err = a.err;
     }
 
@@ -130,10 +193,7 @@ impl Ival {
 
     /// Compute the interval square root of `a`.
     pub fn sqrt_assign(&mut self, a: &Ival) {
-        // TODO: To get rid of all these clones when clamping, we can add inplace operators to mpfr.rs
-        let mut clamped = a.clone();
-        clamped.clamp(zero(self.prec()), inf(self.prec()));
-        self.monotonic_assign(&mpfr_sqrt, &clamped);
+        self.monotonic_at(&mpfr_sqrt, a.clamp(&ZERO.borrow(), &INF.borrow()));
     }
 
     /// Compute the interval cube root of `a`.
@@ -161,31 +221,25 @@ impl Ival {
 
     /// Compute the interval natural logarithm of `a`.
     pub fn log_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        clamped.clamp_strict(zero(self.prec()), inf(self.prec()));
-        self.monotonic_assign(&mpfr_log, &clamped);
+        self.monotonic_at(&mpfr_log, a.clamp_strict(&ZERO.borrow(), &INF.borrow()));
     }
 
     /// Compute the interval base-2 logarithm of `a`.
     pub fn log2_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        clamped.clamp_strict(zero(self.prec()), inf(self.prec()));
-        self.monotonic_assign(&mpfr_log2, &clamped);
+        self.monotonic_at(&mpfr_log2, a.clamp_strict(&ZERO.borrow(), &INF.borrow()));
     }
 
     /// Compute the interval base-10 logarithm of `a`.
     pub fn log10_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        clamped.clamp_strict(zero(self.prec()), inf(self.prec()));
-        self.monotonic_assign(&mpfr_log10, &clamped);
+        self.monotonic_at(&mpfr_log10, a.clamp_strict(&ZERO.borrow(), &INF.borrow()));
     }
 
     /// Compute the interval `log(1 + a)`.
     pub fn log1p_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        let neg_one = Float::with_val(self.prec(), -1);
-        clamped.clamp_strict(neg_one, inf(self.prec()));
-        self.monotonic_assign(&mpfr_log1p, &clamped);
+        self.monotonic_at(
+            &mpfr_log1p,
+            a.clamp_strict(&NEG_ONE.borrow(), &INF.borrow()),
+        );
     }
 
     /// Compute the interval `logb` (exponent extraction) of `a`.
@@ -200,20 +254,12 @@ impl Ival {
 
     /// Compute the interval arcsine of `a`.
     pub fn asin_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        let one = Float::with_val(self.prec(), 1);
-        let neg_one = Float::with_val(self.prec(), -1);
-        clamped.clamp(neg_one, one);
-        self.monotonic_assign(&mpfr_asin, &clamped);
+        self.monotonic_at(&mpfr_asin, a.clamp(&NEG_ONE.borrow(), &ONE.borrow()));
     }
 
     /// Compute the interval arccosine of `a`.
     pub fn acos_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        let one = Float::with_val(self.prec(), 1);
-        let neg_one = Float::with_val(self.prec(), -1);
-        clamped.clamp(neg_one, one);
-        self.comonotonic_assign(&mpfr_acos, &clamped);
+        self.comonotonic_at(&mpfr_acos, a.clamp(&NEG_ONE.borrow(), &ONE.borrow()));
     }
 
     /// Compute the interval arctangent of `a`.
@@ -302,19 +348,15 @@ impl Ival {
 
     /// Compute the interval inverse hyperbolic cosine of `a`.
     pub fn acosh_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        let one = Float::with_val(self.prec(), 1);
-        clamped.clamp(one, inf(self.prec()));
-        self.monotonic_assign(&mpfr_acosh, &clamped);
+        self.monotonic_at(&mpfr_acosh, a.clamp(&ONE.borrow(), &INF.borrow()));
     }
 
     /// Compute the interval inverse hyperbolic tangent of `a`.
     pub fn atanh_assign(&mut self, a: &Ival) {
-        let mut clamped = a.clone();
-        let one = Float::with_val(self.prec(), 1);
-        let neg_one = Float::with_val(self.prec(), -1);
-        clamped.clamp_strict(neg_one, one);
-        self.monotonic_assign(&mpfr_atanh, &clamped);
+        self.monotonic_at(
+            &mpfr_atanh,
+            a.clamp_strict(&NEG_ONE.borrow(), &ONE.borrow()),
+        );
     }
 
     /// Compute the interval error function of `a`.
@@ -329,27 +371,27 @@ impl Ival {
 
     /// Compute the interval round-to-integer of `a`.
     pub fn rint_assign(&mut self, a: &Ival) {
-        self.monotonic_assign(&mpfr_rint, a);
+        self.step_assign(&mpfr_rint, a);
     }
 
     /// Compute the interval round-to-integer of `a`.
     pub fn round_assign(&mut self, a: &Ival) {
-        self.monotonic_assign(&mpfr_round, a);
+        self.step_assign(&mpfr_round, a);
     }
 
     /// Compute the interval ceiling of `a`.
     pub fn ceil_assign(&mut self, a: &Ival) {
-        self.monotonic_assign(&mpfr_ceil, a);
+        self.step_assign(&mpfr_ceil, a);
     }
 
     /// Compute the interval floor of `a`.
     pub fn floor_assign(&mut self, a: &Ival) {
-        self.monotonic_assign(&mpfr_floor, a);
+        self.step_assign(&mpfr_floor, a);
     }
 
     /// Compute the interval truncation of `a`.
     pub fn trunc_assign(&mut self, a: &Ival) {
-        self.monotonic_assign(&mpfr_trunc, a);
+        self.step_assign(&mpfr_trunc, a);
     }
 
     /// Compute the interval minimum of `a` and `b`.

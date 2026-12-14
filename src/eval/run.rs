@@ -343,19 +343,19 @@ impl<D: Discretization> Machine<D> {
     /// Gather outputs and translate evaluation state into convergence results.
     fn collect_outputs(&mut self, policy: OutputPolicy) -> Result<Option<Vec<Ival>>, RivalError> {
         let (good, done, bad, stuck) = self.return_flags(policy);
-        let mut outputs = Vec::with_capacity(self.outputs.len());
-
-        for &root in &self.outputs {
-            outputs.push(self.registers[root].clone());
-        }
 
         if bad {
             return Err(RivalError::InvalidInput);
         }
+        let mut outputs = self.outputs.iter().map(|&root| &self.registers[root]);
         if done && good {
-            return Ok(Some(outputs));
+            return Ok(Some(outputs.cloned().collect()));
         }
-        if stuck {
+        // When every output must be error-free, a possible error that no
+        // precision can clear rules out a result.
+        let hopeless =
+            policy == OutputPolicy::RequireAll && outputs.any(|value| value.err.immovable);
+        if stuck || hopeless {
             return Err(RivalError::Unsamplable);
         }
 
@@ -391,9 +391,9 @@ impl<D: Discretization> Machine<D> {
                 done = false;
             }
 
-            let lo = self.disc.convert(idx, value.lo.as_float());
-            let hi = self.disc.convert(idx, value.hi.as_float());
-            let dist = self.disc.distance(idx, &lo, &hi);
+            let dist = self
+                .disc
+                .converted_distance(idx, value.lo.as_float(), value.hi.as_float());
             self.output_distance[idx] = dist == 1;
             if dist != 0 {
                 done = false;

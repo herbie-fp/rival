@@ -48,6 +48,12 @@ impl Discretization for RivalDiscretization {
             RivalDiscType::F64 => ordinal_distance_f64(lo.to_f64(), hi.to_f64()),
         }
     }
+
+    // `distance` reads its arguments as the output type, which is how
+    // `convert` rounds them.
+    fn converted_distance(&self, idx: usize, lo: &Float, hi: &Float) -> usize {
+        self.distance(idx, lo, hi)
+    }
 }
 
 fn ordinal_distance_f32(x: f32, y: f32) -> usize {

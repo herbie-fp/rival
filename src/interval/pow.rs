@@ -47,9 +47,15 @@ impl Ival {
     }
 
     pub fn pow2_assign(&mut self, x: &Ival) {
-        let mut abs_x = Ival::zero(x.prec());
-        abs_x.pre_fabs_assign(x);
-        self.monotonic_assign(&mpfr_pow2, &abs_x);
+        match classify(x, false) {
+            IvalClass::Pos => self.monotonic_assign(&mpfr_pow2, x),
+            IvalClass::Neg => self.comonotonic_assign(&mpfr_pow2, x),
+            IvalClass::Mix => {
+                let mut abs_x = Ival::zero(x.prec());
+                abs_x.pre_fabs_assign(x);
+                self.monotonic_assign(&mpfr_pow2, &abs_x);
+            }
+        }
     }
 
     fn pow_pos_assign(&mut self, x: &Ival, y: &Ival) {

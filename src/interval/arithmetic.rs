@@ -75,11 +75,17 @@ impl Ival {
         let y_lo = b.lo.as_float();
         let y_hi = b.hi.as_float();
 
+        // Whether more precision can never move `b` off zero.
+        let immovable = (b.lo.immovable && y_lo.is_zero())
+            || (b.hi.immovable && y_hi.is_zero())
+            || (b.lo.immovable && b.hi.immovable);
+
         self.err = a.err.union(&b.err);
         if (y_lo.is_zero() || y_lo.is_sign_negative())
             && (y_hi.is_zero() || y_hi.is_sign_positive())
         {
             self.err.partial = true;
+            self.err.immovable |= immovable;
         }
         if y_lo.is_zero() && y_hi.is_zero() {
             self.err.total = true;
@@ -87,9 +93,6 @@ impl Ival {
         }
 
         if matches!(class_b, IvalClass::Mix) {
-            let immovable = (b.lo.immovable && y_lo.is_zero())
-                || (b.hi.immovable && y_hi.is_zero())
-                || (b.lo.immovable && b.hi.immovable);
             self.lo.as_float_mut().assign(f64::NEG_INFINITY);
             self.hi.as_float_mut().assign(f64::INFINITY);
             self.lo.immovable = immovable;

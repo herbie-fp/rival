@@ -8,6 +8,7 @@ use super::{
 };
 use crate::interval::Ival;
 use rug::Float;
+use std::sync::Arc;
 
 /// A discretization represents some subset of the real numbers
 /// (for example, `f64`).
@@ -25,6 +26,14 @@ pub trait Discretization: Clone {
     /// This last case triggers special behavior inside Rival
     /// to handle double-rounding issues.
     fn distance(&self, idx: usize, lo: &Float, hi: &Float) -> usize;
+    /// The [`distance`](Discretization::distance) between two bigfloat
+    /// values once [converted](Discretization::convert) to this subset.
+    ///
+    /// Rival calls this on every evaluation, so implement it if the
+    /// distance can be found without allocating the converted values.
+    fn converted_distance(&self, idx: usize, lo: &Float, hi: &Float) -> usize {
+        self.distance(idx, &self.convert(idx, lo), &self.convert(idx, hi))
+    }
 }
 
 /// Interval evaluation machine with persistent state and discretization.
@@ -54,7 +63,7 @@ pub struct Machine<D: Discretization> {
     pub(crate) initial_repeats: Vec<bool>,
     pub(crate) initial_precisions: Vec<u32>,
     pub(crate) best_known_precisions: Vec<u32>,
-    pub(crate) default_hint: Vec<Hint>,
+    pub(crate) default_hint: Arc<[Hint]>,
 
     // Runtime state.
     pub(crate) registers: Vec<Ival>,
@@ -234,7 +243,7 @@ impl<D: Discretization> MachineBuilder<D> {
             &mut best_known_precisions,
         );
 
-        let default_hint = vec![Hint::Execute; instruction_count];
+        let default_hint = vec![Hint::Execute; instruction_count].into();
         let precisions = vec![0u32; instruction_count];
         let repeats = vec![false; instruction_count];
         let output_distance = vec![false; program.outputs.len()];
