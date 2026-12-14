@@ -4,7 +4,34 @@ use std::cmp::Ordering;
 
 use rug::{Assign, Float, Integer, Rational, float::Round, ops::AssignRound};
 
-use crate::{ErrorFlags, IntoIval, Ival, ParseIvalError};
+use crate::{ErrorFlags, Ival};
+
+/// A string input could not be parsed as a number or integer fraction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("expected a number, boolean, or integer fraction with a nonzero denominator")]
+pub struct ParseIvalError;
+
+impl Ival {
+    pub(crate) fn assign_value<T>(&mut self, precision: u32, value: &T)
+    where
+        Float: for<'a> AssignRound<&'a T, Round = Round, Ordering = Ordering>,
+    {
+        self.set_prec(precision);
+        let lo_round = self.lo_mut().assign_round(value, Round::Down);
+        let hi_round = self.hi_mut().assign_round(value, Round::Up);
+        self.set_immovable(lo_round == Ordering::Equal, hi_round == Ordering::Equal);
+        self.set_error_flags(
+            if self.lo().is_nan()
+                || self.hi().is_nan()
+                || (self.lo() == self.hi() && self.lo().is_infinite())
+            {
+                ErrorFlags::error()
+            } else {
+                ErrorFlags::none()
+            },
+        );
+    }
+}
 
 /// A runtime value whose enclosure can be recomputed at a requested precision.
 ///
@@ -107,12 +134,6 @@ impl InputRange {
         }
     }
 
-    pub(crate) fn to_ival(&self, precision: u32) -> Result<Ival, ParseIvalError> {
-        let mut interval = Ival::zero(precision);
-        self.assign_to_ival(precision, &mut interval)?;
-        Ok(interval)
-    }
-
     fn assign_to_ival(&self, precision: u32, out: &mut Ival) -> Result<(), ParseIvalError> {
         if self.lower.is_range() || self.upper.is_range() {
             return Err(ParseIvalError);
@@ -137,26 +158,6 @@ impl InputRange {
         let upper_invalid = is_invalid_endpoint(out.hi()) && !upper_is_pos_infinity;
         out.set_error_flags(ErrorFlags::new(false, lower_invalid || upper_invalid));
         Ok(())
-    }
-}
-
-impl IntoIval for &Input {
-    fn into_ival(self, precision: u32) -> Result<Ival, ParseIvalError> {
-        match self {
-            Input::Bool(value) => Ival::from_value(precision, value),
-            Input::F64(value) => Ival::from_value(precision, value),
-            Input::Float(value) => Ival::from_value(precision, value),
-            Input::Integer(value) => Ival::from_value(precision, value),
-            Input::Rational(value) => Ival::from_value(precision, value),
-            Input::Text(value) => Ival::from_value(precision, value),
-            Input::Range(value) => value.to_ival(precision),
-        }
-    }
-}
-
-impl IntoIval for Input {
-    fn into_ival(self, precision: u32) -> Result<Ival, ParseIvalError> {
-        (&self).into_ival(precision)
     }
 }
 
