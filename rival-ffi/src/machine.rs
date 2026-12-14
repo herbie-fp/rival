@@ -102,29 +102,6 @@ unsafe fn parse_input(input: &RivalInput) -> Result<Input, RivalError> {
     })
 }
 
-fn write_analysis(
-    failure: &Ival,
-    converged: bool,
-    hints: Vec<Hint>,
-    out_analysis: &mut RivalAnalysis,
-    out_converged: Option<&mut bool>,
-    out_hints: Option<&mut *mut RivalHints>,
-) {
-    *out_analysis = if !failure.lo().is_zero() {
-        RivalAnalysis::Invalid
-    } else if !failure.hi().is_zero() {
-        RivalAnalysis::MaybeInvalid
-    } else {
-        RivalAnalysis::Valid
-    };
-    if let Some(out_converged) = out_converged {
-        *out_converged = converged;
-    }
-    if let Some(out_hints) = out_hints {
-        *out_hints = Box::into_raw(Box::new(RivalHints { hints }));
-    }
-}
-
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
 pub enum RivalOutputPolicy {
@@ -373,14 +350,19 @@ pub unsafe extern "C" fn rival_machine_analyze(
             machine
                 .machine
                 .analyze_with_hints(&machine.input_buffer, hints, policy)?;
-        write_analysis(
-            &failure,
-            converged,
-            hints,
-            out_analysis,
-            out_converged,
-            out_hints,
-        );
+        *out_analysis = if !failure.lo().is_zero() {
+            RivalAnalysis::Invalid
+        } else if !failure.hi().is_zero() {
+            RivalAnalysis::MaybeInvalid
+        } else {
+            RivalAnalysis::Valid
+        };
+        if let Some(out_converged) = out_converged {
+            *out_converged = converged;
+        }
+        if let Some(out_hints) = out_hints {
+            *out_hints = Box::into_raw(Box::new(RivalHints { hints }));
+        }
         Ok(())
     })
 }
