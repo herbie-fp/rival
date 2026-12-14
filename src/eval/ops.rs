@@ -272,27 +272,27 @@ def_ops! {
 
         Rint: {
             method: rint_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Round: {
             method: round_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Ceil: {
             method: ceil_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Floor: {
             method: floor_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Trunc: {
             method: trunc_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Not: {
@@ -579,4 +579,13 @@ fn comparison_bounds(ctx: &TrickContext, output: &Ival) -> (AmplBounds, AmplBoun
     let slack = get_slack(ctx.iteration, ctx.slack_unit);
     let bounds = AmplBounds::new(slack, 0);
     (bounds, bounds)
+}
+
+fn rounding_bounds(ctx: &TrickContext, output: &Ival) -> AmplBounds {
+    let upper = if output.lo.as_float() == output.hi.as_float() {
+        0
+    } else {
+        get_slack(ctx.iteration, ctx.slack_unit)
+    };
+    AmplBounds::new(upper, 0)
 }
