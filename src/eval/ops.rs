@@ -582,17 +582,10 @@ fn comparison_bounds(ctx: &TrickContext, output: &Ival) -> (AmplBounds, AmplBoun
 }
 
 fn rounding_bounds(ctx: &TrickContext, output: &Ival) -> AmplBounds {
-    let spans_one_integer_step = match (
-        output.lo.as_float().to_integer(),
-        output.hi.as_float().to_integer(),
-    ) {
-        (Some(lo), Some(hi)) => lo + 1 == hi,
-        _ => false,
-    };
-    let upper = if spans_one_integer_step {
-        get_slack(ctx.iteration, ctx.slack_unit)
-    } else {
+    let upper = if output.lo.as_float() == output.hi.as_float() {
         0
+    } else {
+        get_slack(ctx.iteration, ctx.slack_unit)
     };
     AmplBounds::new(upper, 0)
 }
