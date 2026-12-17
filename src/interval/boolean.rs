@@ -270,3 +270,28 @@ fn cmp_flags(lhs: &Ival, rhs: &Ival) -> (BoolFlag, BoolFlag, BoolFlag, BoolFlag)
 
     (can_lt, must_lt, can_gt, must_gt)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::interval::value::Ival;
+    use rug::Float;
+
+    #[test]
+    fn tiny_positive_addend_can_make_comparison_uncertain_at_low_precision() {
+        let x_value = Float::with_val(128, 2.0_f64.powi(-100));
+        let x = Ival::from_lo_hi(x_value.clone(), x_value);
+        let one = Ival::from_lo_hi(Float::with_val(128, 1), Float::with_val(128, 1));
+
+        let mut low_sum = Ival::zero(20);
+        low_sum.add_assign(&x, &one);
+        let mut low_result = Ival::bool_interval(false, false);
+        low_result.gt_assign(&low_sum, &one);
+        assert_eq!(low_result.known_bool(), None);
+
+        let mut high_sum = Ival::zero(128);
+        high_sum.add_assign(&x, &one);
+        let mut high_result = Ival::bool_interval(false, false);
+        high_result.gt_assign(&high_sum, &one);
+        assert_eq!(high_result.known_bool(), Some(true));
+    }
+}

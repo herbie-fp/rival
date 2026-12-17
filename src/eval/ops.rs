@@ -272,27 +272,27 @@ def_ops! {
 
         Rint: {
             method: rint_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Round: {
             method: round_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Ceil: {
             method: ceil_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Floor: {
             method: floor_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Trunc: {
             method: trunc_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, out, _| rounding_bounds(ctx, out),
         },
 
         Not: {
@@ -462,37 +462,37 @@ def_ops! {
 
         Eq: {
             method: eq_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Ne: {
             method: ne_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Lt: {
             method: lt_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Le: {
             method: le_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Gt: {
             method: gt_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Ge: {
             method: ge_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |ctx, out, _, _| comparison_bounds(ctx, out),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
@@ -569,4 +569,23 @@ def_ops! {
             path_reduce: path_reduction::if_op_path_reduce,
         },
     },
+}
+
+fn comparison_bounds(ctx: &TrickContext, output: &Ival) -> (AmplBounds, AmplBounds) {
+    if output.lo.as_float() == output.hi.as_float() {
+        return (AmplBounds::zero(), AmplBounds::zero());
+    }
+
+    let slack = get_slack(ctx.iteration, ctx.slack_unit);
+    let bounds = AmplBounds::new(slack, 0);
+    (bounds, bounds)
+}
+
+fn rounding_bounds(ctx: &TrickContext, output: &Ival) -> AmplBounds {
+    let upper = if output.lo.as_float() == output.hi.as_float() {
+        0
+    } else {
+        get_slack(ctx.iteration, ctx.slack_unit)
+    };
+    AmplBounds::new(upper, 0)
 }
