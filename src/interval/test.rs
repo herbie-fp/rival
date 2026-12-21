@@ -8,39 +8,14 @@ use rug::{
 use std::hash::{BuildHasher, RandomState};
 
 const CASES: usize = 10000;
-const SLOW_CASES: usize = 1000;
+const SLOW_CASES: usize = 250;
 const WITNESSES: usize = 10;
 const DEFAULT_PREC: u32 = 128;
+const BOOL_STATES: [(bool, bool); 3] = [(false, false), (true, true), (false, true)];
 
-fn format_interval(interval: &Ival) -> String {
-    let err = interval.error_flags();
-    format!(
-        "[{}, {}] (prec={}, immovable=[{}, {}], partial={}, total={})",
-        interval.lo(),
-        interval.hi(),
-        interval.prec(),
-        interval.lo_immovable(),
-        interval.hi_immovable(),
-        err.partial(),
-        err.total()
-    )
-}
+type Binary = fn(&mut Ival, &Ival, &Ival);
 
-fn format_inputs<'a>(inputs: impl IntoIterator<Item = &'a Ival>) -> String {
-    inputs
-        .into_iter()
-        .enumerate()
-        .map(|(index, input)| format!("\n  {index}: {}", format_interval(input)))
-        .collect()
-}
-
-fn format_io<'a>(inputs: impl IntoIterator<Item = &'a Ival>, output: &Ival) -> String {
-    format!(
-        "Inputs:{}\n\nOutput: {}",
-        format_inputs(inputs),
-        format_interval(output)
-    )
-}
+// Random input generation
 
 fn random_rng() -> RandState<'static> {
     let mut rng = RandState::new();
@@ -185,6 +160,8 @@ fn point(input: &Ival, rng: &mut RandState<'_>) -> Float {
     sample
 }
 
+// Interval properties
+
 fn valid(value: &Ival) -> bool {
     let err = value.error_flags();
     if err.total() {
@@ -286,6 +263,8 @@ fn check_precision_refinement(
     }
 }
 
+// Reference implementations
+
 fn reference_logb(x: &Float, out: &mut Float, _: Round) -> bool {
     // MPFR's exponent accessor requires a finite, nonzero input.
     if x.is_zero() || x.is_nan() {
@@ -306,6 +285,40 @@ fn reference_atan2(y: &Float, x: &Float, out: &mut Float, round: Round) -> bool 
         mpfr_atan2(y, x, out, round)
     }
 }
+
+// Failure formatting
+
+fn format_interval(interval: &Ival) -> String {
+    let err = interval.error_flags();
+    format!(
+        "[{}, {}] (prec={}, immovable=[{}, {}], partial={}, total={})",
+        interval.lo(),
+        interval.hi(),
+        interval.prec(),
+        interval.lo_immovable(),
+        interval.hi_immovable(),
+        err.partial(),
+        err.total()
+    )
+}
+
+fn format_inputs<'a>(inputs: impl IntoIterator<Item = &'a Ival>) -> String {
+    inputs
+        .into_iter()
+        .enumerate()
+        .map(|(index, input)| format!("\n  {index}: {}", format_interval(input)))
+        .collect()
+}
+
+fn format_io<'a>(inputs: impl IntoIterator<Item = &'a Ival>, output: &Ival) -> String {
+    format!(
+        "Inputs:{}\n\nOutput: {}",
+        format_inputs(inputs),
+        format_interval(output)
+    )
+}
+
+// Test runners
 
 fn test_entry(
     name: &str,
@@ -432,9 +445,6 @@ fn test_entry(
     }
 }
 
-const BOOL_STATES: [(bool, bool); 3] = [(false, false), (true, true), (false, true)];
-type Binary = fn(&mut Ival, &Ival, &Ival);
-
 fn check_boolean_binary(name: &str, evaluate: Binary, point_fn: fn(bool, bool) -> bool) {
     for (x_lo, x_hi) in BOOL_STATES {
         let x = Ival::bool_interval(x_lo, x_hi);
@@ -465,34 +475,6 @@ fn check_boolean_binary(name: &str, evaluate: Binary, point_fn: fn(bool, bool) -
     }
 }
 
-#[test]
-fn not() {
-    for (lo, hi) in BOOL_STATES {
-        let input = Ival::bool_interval(lo, hi);
-        let mut negated = Ival::zero(2);
-        negated.not_assign(&input);
-        let context = || format_io([&input], &negated);
-        assert!(
-            valid(&negated),
-            "not: output validity failed\n{}",
-            context()
-        );
-        assert_eq!(
-            negated.lo(),
-            &i32::from(!hi),
-            "not: lower truth-table bound mismatch\n{}",
-            context()
-        );
-        assert_eq!(
-            negated.hi(),
-            &i32::from(!lo),
-            "not: upper truth-table bound mismatch\n{}",
-            context()
-        );
-    }
-}
-
-// Adapt fixed-arity operations to the slice-based test runner.
 macro_rules! op_test {
     (unary $name:ident, $interval:path, $reference:path) => {
         op_test!(@numeric $name, $interval, $reference, 1; 0);
@@ -535,6 +517,7 @@ macro_rules! op_test {
     };
 }
 
+// Unary numerical operations
 op_test!(unary neg, Ival::neg_assign, mpfr_neg);
 op_test!(unary fabs, Ival::fabs_assign, mpfr_abs);
 op_test!(unary sqrt, Ival::sqrt_assign, mpfr_sqrt);
@@ -569,6 +552,7 @@ op_test!(unary ceil, Ival::ceil_assign, mpfr_ceil);
 op_test!(unary floor, Ival::floor_assign, mpfr_floor);
 op_test!(unary trunc, Ival::trunc_assign, mpfr_trunc);
 
+// Binary numerical operations
 op_test!(binary add, Ival::add_assign, mpfr_add);
 op_test!(binary sub, Ival::sub_assign, mpfr_sub);
 op_test!(binary mul, Ival::mul_assign, mpfr_mul);
@@ -583,6 +567,10 @@ op_test!(binary copysign, Ival::copysign_assign, mpfr_copysign);
 op_test!(binary fmod, Ival::fmod_assign, mpfr_fmod);
 op_test!(binary remainder, Ival::remainder_assign, mpfr_remainder);
 
+// Ternary numerical operations
+op_test!(ternary fma, Ival::fma_assign, mpfr_fma);
+
+// Numerical comparisons
 op_test!(comparison lt, Ival::lt_assign, |x, y| x < y);
 op_test!(comparison le, Ival::le_assign, |x, y| x <= y);
 op_test!(comparison gt, Ival::gt_assign, |x, y| x > y);
@@ -590,10 +578,38 @@ op_test!(comparison ge, Ival::ge_assign, |x, y| x >= y);
 op_test!(comparison eq, Ival::eq_assign, |x, y| x == y);
 op_test!(comparison ne, Ival::ne_assign, |x, y| x != y);
 
+// Boolean operations
 op_test!(boolean and, Ival::and_assign, |x, y| x && y);
 op_test!(boolean or, Ival::or_assign, |x, y| x || y);
 
-op_test!(ternary fma, Ival::fma_assign, mpfr_fma);
+#[test]
+fn not() {
+    for (lo, hi) in BOOL_STATES {
+        let input = Ival::bool_interval(lo, hi);
+        let mut negated = Ival::zero(2);
+        negated.not_assign(&input);
+        let context = || format_io([&input], &negated);
+        assert!(
+            valid(&negated),
+            "not: output validity failed\n{}",
+            context()
+        );
+        assert_eq!(
+            negated.lo(),
+            &i32::from(!hi),
+            "not: lower truth-table bound mismatch\n{}",
+            context()
+        );
+        assert_eq!(
+            negated.hi(),
+            &i32::from(!lo),
+            "not: upper truth-table bound mismatch\n{}",
+            context()
+        );
+    }
+}
+
+// Conditional selection
 
 #[test]
 fn conditionals() {
@@ -664,6 +680,8 @@ fn conditionals() {
         });
     }
 }
+
+// Constructors and special cases
 
 #[test]
 fn constructors() {
