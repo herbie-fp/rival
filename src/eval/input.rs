@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use rug::{Assign, Float, Integer, Rational, float::Round, ops::AssignRound};
+use rug::{Float, Integer, Rational, float::Round, ops::AssignRound};
 
 use crate::{ErrorFlags, Ival};
 
@@ -10,28 +10,6 @@ use crate::{ErrorFlags, Ival};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("expected a number, boolean, or integer fraction with a nonzero denominator")]
 pub struct ParseIvalError;
-
-impl Ival {
-    pub(crate) fn assign_value<T>(&mut self, precision: u32, value: &T)
-    where
-        Float: for<'a> AssignRound<&'a T, Round = Round, Ordering = Ordering>,
-    {
-        self.set_prec(precision);
-        let lo_round = self.lo_mut().assign_round(value, Round::Down);
-        let hi_round = self.hi_mut().assign_round(value, Round::Up);
-        self.set_immovable(lo_round == Ordering::Equal, hi_round == Ordering::Equal);
-        self.set_error_flags(
-            if self.lo().is_nan()
-                || self.hi().is_nan()
-                || (self.lo() == self.hi() && self.lo().is_infinite())
-            {
-                ErrorFlags::error()
-            } else {
-                ErrorFlags::none()
-            },
-        );
-    }
-}
 
 /// A runtime value whose enclosure can be recomputed at a requested precision.
 ///
@@ -49,6 +27,15 @@ pub enum Input {
 }
 
 impl Input {
+    fn precision(&self, working_precision: u32) -> u32 {
+        match self {
+            Self::Bool(_) => 2,
+            Self::F64(_) => f64::MANTISSA_DIGITS,
+            Self::Float(value) => value.prec(),
+            _ => working_precision,
+        }
+    }
+
     pub(crate) fn is_range(&self) -> bool {
         matches!(self, Self::Range(_))
     }
@@ -59,62 +46,41 @@ impl Input {
         out: &mut Ival,
     ) -> Result<(), ParseIvalError> {
         match self {
-            Input::Bool(value) => {
-                out.set_prec(2);
-                out.lo_mut().assign(*value);
-                out.hi_mut().assign(*value);
-                out.set_immovable(true, true);
-                out.set_error_flags(ErrorFlags::none());
-                Ok(())
-            }
-            Input::F64(value) => {
-                out.set_prec(f64::MANTISSA_DIGITS);
-                out.lo_mut().assign(*value);
-                out.hi_mut().assign(*value);
-                out.set_immovable(true, true);
-                out.set_error_flags(if value.is_finite() {
-                    ErrorFlags::none()
-                } else {
-                    ErrorFlags::error()
-                });
-                Ok(())
-            }
-            Input::Float(value) => {
-                out.lo_mut().clone_from(value);
-                out.hi_mut().clone_from(value);
-                out.set_immovable(true, true);
-                out.set_error_flags(if value.is_finite() {
-                    ErrorFlags::none()
-                } else {
-                    ErrorFlags::error()
-                });
-                Ok(())
-            }
-            Input::Integer(value) => {
-                out.assign_value(precision, value);
-                Ok(())
-            }
-            Input::Rational(value) => {
-                out.assign_value(precision, value);
-                Ok(())
-            }
-            Input::Text(_) => {
+            Self::Range(range) => {
+                let precision = range
+                    .lower
+                    .precision(precision)
+                    .max(range.upper.precision(precision));
                 out.set_prec(precision);
-                let lo_round = assign_endpoint(self, out.lo_mut(), precision, Round::Down)?;
-                let hi_round = assign_endpoint(self, out.hi_mut(), precision, Round::Up)?;
-                out.set_immovable(lo_round == Ordering::Equal, hi_round == Ordering::Equal);
-                out.set_error_flags(if out.lo().is_nan()
-                    || out.hi().is_nan()
-                    || (out.lo() == out.hi() && out.lo().is_infinite())
-                {
-                    ErrorFlags::error()
-                } else {
-                    ErrorFlags::none()
-                });
+                let lo = assign_endpoint(&range.lower, out.lo_mut(), Round::Down)?;
+                let hi = assign_endpoint(&range.upper, out.hi_mut(), Round::Up)?;
+                if out.lo() > out.hi() {
+                    return Err(ParseIvalError);
+                }
+                // Intentional width must not look like a precision-stuck result.
+                let fixed = out.lo() == out.hi() && lo.is_eq() && hi.is_eq();
+                out.set_immovable(fixed, fixed);
+                out.set_error_flags(input_error_flags(out));
                 Ok(())
             }
-            Input::Range(value) => value.assign_to_ival(precision, out),
+            point => {
+                out.set_prec(point.precision(precision));
+                let lo = assign_endpoint(point, out.lo_mut(), Round::Down)?;
+                let hi = assign_endpoint(point, out.hi_mut(), Round::Up)?;
+                out.set_immovable(lo.is_eq(), hi.is_eq());
+                out.set_error_flags(input_error_flags(out));
+                Ok(())
+            }
         }
+    }
+}
+
+fn input_error_flags(value: &Ival) -> ErrorFlags {
+    let (lo, hi) = (value.lo(), value.hi());
+    if lo.is_nan() || hi.is_nan() || (lo == hi && lo.is_infinite()) {
+        ErrorFlags::error()
+    } else {
+        ErrorFlags::none()
     }
 }
 
@@ -132,41 +98,13 @@ impl InputRange {
             upper: upper.into(),
         }
     }
-
-    fn assign_to_ival(&self, precision: u32, out: &mut Ival) -> Result<(), ParseIvalError> {
-        if self.lower.is_range() || self.upper.is_range() {
-            return Err(ParseIvalError);
-        }
-
-        out.set_prec(precision);
-        let lower_round = assign_endpoint(&self.lower, out.lo_mut(), precision, Round::Down)?;
-        let upper_round = assign_endpoint(&self.upper, out.hi_mut(), precision, Round::Up)?;
-        if out.lo() > out.hi() {
-            return Err(ParseIvalError);
-        }
-        // A non-singleton input range has intentional width. Its exact bounds
-        // must not make that width look like a precision-stuck result.
-        let singleton = out.lo() == out.hi()
-            && lower_round == Ordering::Equal
-            && upper_round == Ordering::Equal;
-        out.set_immovable(singleton, singleton);
-        let (lo, hi) = (out.lo(), out.hi());
-        out.set_error_flags(if lo.is_nan() || hi.is_nan() || (lo == hi && lo.is_infinite()) {
-            ErrorFlags::error()
-        } else {
-            ErrorFlags::none()
-        });
-        Ok(())
-    }
 }
 
 fn assign_endpoint(
     input: &Input,
     out: &mut Float,
-    precision: u32,
     round: Round,
 ) -> Result<Ordering, ParseIvalError> {
-    out.set_prec(precision);
     Ok(match input {
         Input::Bool(value) => out.assign_round(value, round),
         Input::F64(value) => out.assign_round(value, round),
@@ -252,7 +190,12 @@ mod tests {
 
     #[test]
     fn f64_point_is_exact_at_binary64_precision() {
-        for value in [f64::from_bits(1), 1.0 + f64::EPSILON, f64::INFINITY, f64::NAN] {
+        for value in [
+            f64::from_bits(1),
+            1.0 + f64::EPSILON,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
             let input = Input::F64(value);
             let mut out = Ival::zero(2);
             input.assign_to_ival(2, &mut out).unwrap();
@@ -283,6 +226,24 @@ mod tests {
     }
 
     #[test]
+    fn point_flags_follow_rounding_on_reuse() {
+        let mut out = Ival::zero(8);
+        for (input, exact) in [
+            (Input::from(Rational::from((1, 3))), false),
+            (Input::from("1.25"), true),
+            (Input::from(257), false),
+            (Input::from(Rational::from((1, 2))), true),
+            (Input::from("1/3"), false),
+            (Input::from(42), true),
+        ] {
+            input.assign_to_ival(8, &mut out).unwrap();
+            assert_eq!(out.lo_immovable(), exact);
+            assert_eq!(out.hi_immovable(), exact);
+            assert_eq!(out.error_flags(), ErrorFlags::none());
+        }
+    }
+
+    #[test]
     fn range_errors_match_interval_constructor() {
         let mut out = Ival::zero(64);
         for (lo, hi) in [
@@ -293,8 +254,51 @@ mod tests {
             (f64::NEG_INFINITY, f64::INFINITY),
         ] {
             let expected = Ival::from_lo_hi(Float::with_val(64, lo), Float::with_val(64, hi));
-            InputRange::new(lo, hi).assign_to_ival(64, &mut out).unwrap();
+            Input::from(InputRange::new(lo, hi))
+                .assign_to_ival(64, &mut out)
+                .unwrap();
             assert_eq!(out.error_flags(), expected.error_flags());
         }
+    }
+
+    #[test]
+    fn range_uses_maximum_endpoint_precision() {
+        let mut out = Ival::zero(64);
+        let x = 1.0 + f64::EPSILON;
+        for (range, working, expected) in [
+            (InputRange::new(false, true), 64, 2),
+            (InputRange::new(x, x), 4, 53),
+            (InputRange::new(true, x), 4, 53),
+            (InputRange::new(0.0, "1/3"), 80, 80),
+            (InputRange::new(0, Rational::from((1, 3))), 96, 96),
+            (
+                InputRange::new(Float::with_val(80, 0), Float::with_val(120, 1)),
+                256,
+                120,
+            ),
+        ] {
+            Input::from(range)
+                .assign_to_ival(working, &mut out)
+                .unwrap();
+            assert_eq!(out.lo().prec(), expected);
+            assert_eq!(out.hi().prec(), expected);
+        }
+    }
+
+    #[test]
+    fn mpfr_range_preserves_exact_bounds() {
+        let x: Float = 1 + (Float::with_val(256, 1) >> 200u32);
+        let mut out = Ival::zero(64);
+        Input::from(InputRange::new(x.clone(), x.clone()))
+            .assign_to_ival(64, &mut out)
+            .unwrap();
+        assert_eq!(out.lo(), &x);
+        assert_eq!(out.hi(), &x);
+        assert!(out.lo_immovable() && out.hi_immovable());
+        assert!(
+            Input::from(InputRange::new(x, 1.0))
+                .assign_to_ival(64, &mut out)
+                .is_err()
+        );
     }
 }
