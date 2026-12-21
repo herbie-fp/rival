@@ -150,12 +150,12 @@ impl InputRange {
             && lower_round == Ordering::Equal
             && upper_round == Ordering::Equal;
         out.set_immovable(singleton, singleton);
-        // Infinite endpoints are valid bounds when they face outwards.
-        let lower_is_neg_infinity = out.lo().is_infinite() && out.lo().is_sign_negative();
-        let upper_is_pos_infinity = out.hi().is_infinite() && out.hi().is_sign_positive();
-        let lower_invalid = is_invalid_endpoint(out.lo()) && !lower_is_neg_infinity;
-        let upper_invalid = is_invalid_endpoint(out.hi()) && !upper_is_pos_infinity;
-        out.set_error_flags(ErrorFlags::new(false, lower_invalid || upper_invalid));
+        let (lo, hi) = (out.lo(), out.hi());
+        out.set_error_flags(if lo.is_nan() || hi.is_nan() || (lo == hi && lo.is_infinite()) {
+            ErrorFlags::error()
+        } else {
+            ErrorFlags::none()
+        });
         Ok(())
     }
 }
@@ -198,10 +198,6 @@ fn assign_endpoint(
         }
         Input::Range(_) => return Err(ParseIvalError),
     })
-}
-
-fn is_invalid_endpoint(value: &Float) -> bool {
-    value.is_nan() || value.is_infinite()
 }
 
 macro_rules! from_input {
@@ -283,6 +279,22 @@ mod tests {
             assert_eq!(out.lo(), &Float::with_val(2, value));
             assert_eq!(out.hi(), &Float::with_val(2, value));
             assert!(out.lo_immovable() && out.hi_immovable());
+        }
+    }
+
+    #[test]
+    fn range_errors_match_interval_constructor() {
+        let mut out = Ival::zero(64);
+        for (lo, hi) in [
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+            (f64::NEG_INFINITY, f64::INFINITY),
+        ] {
+            let expected = Ival::from_lo_hi(Float::with_val(64, lo), Float::with_val(64, hi));
+            InputRange::new(lo, hi).assign_to_ival(64, &mut out).unwrap();
+            assert_eq!(out.error_flags(), expected.error_flags());
         }
     }
 }
