@@ -84,6 +84,9 @@ impl Ival {
 
                     let must_underflow = lo_out.is_zero()
                         && x_class_i * y_class_i == -1
+                        && x.lo() > &0
+                        && y.lo().is_finite()
+                        && y.hi().is_finite()
                         && log2_sum_exceeds_threshold(hi_b.as_float(), hi_a.as_float());
 
                     let new_lo_imm = lo_imm
@@ -175,6 +178,8 @@ impl Ival {
 
             self.assign_from(&pos_pow);
             self.union_assign(neg_pow);
+
+            self.set_immovable(false, false);
             self.err.partial = true;
         }
     }
