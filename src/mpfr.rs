@@ -96,6 +96,9 @@ pub fn mpfr_lgamma(input: &Float, out: &mut Float, rnd: Round) -> bool {
     }
 }
 
+#[cfg(test)]
+mpfr_unary_op!(mpfr_gamma, mpfr::gamma);
+
 // Rounding functions
 mpfr_unary_op!(mpfr_rint, mpfr::rint);
 
@@ -111,6 +114,30 @@ mpfr_binary_op!(mpfr_pow, mpfr::pow);
 mpfr_binary_op!(mpfr_hypot, mpfr::hypot);
 mpfr_binary_op!(mpfr_fmod, mpfr::fmod);
 mpfr_binary_op!(mpfr_remainder, mpfr::remainder);
+#[cfg(test)]
+mpfr_binary_op!(mpfr_dim, mpfr::dim);
+#[cfg(test)]
+mpfr_binary_op!(mpfr_copysign, mpfr::copysign);
+
+// Ternary operations
+#[cfg(test)]
+pub fn mpfr_fma(
+    x: &Float,
+    y: &Float,
+    z: &Float,
+    out: &mut Float,
+    rnd: Round,
+) -> bool {
+    unsafe {
+        mpfr::fma(
+            out.as_raw_mut(),
+            x.as_raw(),
+            y.as_raw(),
+            z.as_raw(),
+            to_mpfr_round(rnd),
+        ) == 0
+    }
+}
 
 pub fn mpfr_cosu(x: &Float, n: u64, out: &mut Float, rnd: Round) -> bool {
     unsafe {

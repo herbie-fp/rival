@@ -8,4 +8,7 @@ pub(crate) mod pow;
 pub(crate) mod trig;
 pub(crate) mod value;
 
+#[cfg(test)]
+mod test;
+
 pub use value::{ErrorFlags, Ival};
