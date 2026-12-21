@@ -335,11 +335,7 @@ fn test_entry(
     let trig = matches!(name, "sin" | "cos" | "tan");
 
     // These fail refinement due to double-rounding sending us down the wrong branch
-    let precision_refinement = !matches!(name, "fmod" | "remainder");
-
-    // Trig range reduction can select different branches and output precisions
-    // after splitting, so only compare their results across output precisions.
-    let split_refinement = !trig && precision_refinement;
+    let check_refinement = !matches!(name, "fmod" | "remainder");
     let mut points = Vec::with_capacity(arity);
 
     for case in 0..count {
@@ -367,7 +363,11 @@ fn test_entry(
         for witness in 0..WITNESSES {
             points.clear();
             points.extend(inputs.iter().map(|input| point(input, &mut rng)));
-            if trig && !points[0].is_zero() && mpfr_get_exp(&points[0]) > 1 << 20 {
+            if trig
+                && points[0].is_finite()
+                && !points[0].is_zero()
+                && mpfr_get_exp(&points[0]) > 1 << 20
+            {
                 let input = &inputs[0];
                 assert!(
                     input.lo().is_infinite() || input.hi().is_infinite(),
@@ -403,10 +403,18 @@ fn test_entry(
             );
         }
 
-        if split_refinement {
+        if check_refinement {
             let mut split_inputs = inputs.clone();
             for (arg, split) in points.iter().enumerate() {
-                let (lo, hi) = inputs[arg].split_at(split);
+                let input = &inputs[arg];
+                if trig
+                    && [input.lo(), input.hi(), split].into_iter().any(|point| {
+                        point.is_finite() && !point.is_zero() && mpfr_get_exp(point) > 1 << 20
+                    })
+                {
+                    continue;
+                }
+                let (lo, hi) = input.split_at(split);
                 let mut low_out = Ival::zero(out_prec);
                 let mut high_out = Ival::zero(out_prec);
                 split_inputs[arg] = lo;
@@ -435,9 +443,7 @@ fn test_entry(
                     format_interval(&low_out)
                 );
             }
-        }
 
-        if precision_refinement {
             check_precision_refinement(name, context, &output, |refined| {
                 interval_fn(refined, &inputs)
             });
