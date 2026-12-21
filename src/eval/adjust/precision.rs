@@ -45,6 +45,21 @@ pub(super) fn precision_tuning<D: Discretization>(
             return true;
         }
 
+        // An alias is an exact copy. Only the selected operand needs these bits.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instruction.data.input_at(pos as usize) {
+                propagate_child(
+                    child,
+                    AmplBounds::zero(),
+                    parent_upper,
+                    parent_lower,
+                    vprecs_max,
+                    vprecs_min,
+                );
+            }
+            continue;
+        }
+
         // Propagate precision requirements to children based on error amplification.
         match &instruction.data {
             InstructionData::LoadInput { .. }
@@ -165,13 +180,13 @@ fn propagate_child(
 /// Mark instructions that can skip reevaluation and report whether any work remains
 pub(super) fn update_repeats<D: Discretization>(
     machine: &mut Machine<D>,
+    hints: &[Hint],
     repeats: &mut [bool],
     vprecs_max: &[u32],
-    first_tuning_pass: bool,
 ) -> bool {
     let mut any_reevaluation = false;
 
-    let old_precisions: &[u32] = if first_tuning_pass {
+    let old_precisions: &[u32] = if machine.iteration == 1 {
         &machine.initial_precisions
     } else {
         &machine.precisions
@@ -183,6 +198,14 @@ pub(super) fn update_repeats<D: Discretization>(
         &machine.initial_repeats
     )) {
         if repeats[idx] {
+            continue;
+        }
+
+        // The copied value changes exactly when its source is reevaluated.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instr.data.input_at(pos as usize) {
+                repeats[idx] = repeats[child];
+            }
             continue;
         }
 
