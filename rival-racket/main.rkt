@@ -94,7 +94,7 @@
     ; Bool
     [(boolean? value) (bool-input value)]
     ; MPFR
-    [(bigfloat? value) (tag 5 _mpfr-pointer value #f)]
+    [(bigfloat? value) (tag 5 _mpfr-pointer value value)]
     ; Integers that fit native tags avoid string conversion and parsing.
     [(and (exact-integer? value) (<= min-i64 value max-i64))
      (tag 3 _int64 value #f)]
@@ -353,13 +353,14 @@
                     (values status names len)))
 
 ;; `input-buf` holds tagged RivalInput structs for point or range calls.
-;; `rational-pair-buf` and `text-owners` preserve values referenced by inputs.
+;; `input-owners` roots borrowed bigfloats and strings. Rational pairs live in their own buffer.
 ;; `out-buf` receives borrowed pointers owned by the native machine.
 ;; The f64 buffers serve the f64 apply fast path.
 (struct rival-machine
         (ptr n-vars
              discs
              input-buf
+             input-owners
              rational-pair-buf
              out-buf
              f64-arg-buf
@@ -536,6 +537,7 @@
                    n-vars
                    discs
                    input-buf
+                   (make-vector (* 2 n-vars) #f)
                    rational-pair-buf
                    out-buf
                    f64-arg-buf
@@ -549,8 +551,16 @@
 (define (store-rival-input! machine index value who)
   (define-values (input owner)
     (rival-input-for value who (rival-machine-rational-pair-buf machine) index))
-  (ptr-set! (rival-machine-input-buf machine) _rival-input index input)
-  owner)
+  (vector-set! (rival-machine-input-owners machine) index owner)
+  (ptr-set! (rival-machine-input-buf machine) _rival-input index input))
+
+;; The GC cannot trace pointers in input-buf. Retain their owners until Rust
+;; has copied the inputs, then release them even if marshaling raised an error.
+(define (call-with-input-buffer machine proc)
+  (dynamic-wind
+   void
+   (lambda () (proc (rival-machine-input-buf machine)))
+   (lambda () (vector-fill! (rival-machine-input-owners machine) #f))))
 
 (define (check-arity! who what machine n)
   (unless (= n (rival-machine-n-vars machine))
@@ -605,25 +615,19 @@
   (define n-args (vector-length pt))
   (check-arity! 'rival-apply "point" machine n-args)
   (check-hints! 'rival-apply machine hints)
-  (define text-owners '())
-  (define n-outs (length (rival-machine-discs machine)))
-  (for ([i (in-range n-args)] [arg (in-vector pt)])
-    (define owner (store-rival-input! machine i arg 'rival-apply))
-    (when owner (set! text-owners (cons owner text-owners))))
-  (check-ok! 'rival-apply
-             (rival_machine_apply_any_to_mpfr
-              machine
-              (rival-machine-input-buf machine)
-              n-args
-              hints
-              (*rival-max-iterations*)
-              (output-policy partial?)
-              (rival-machine-out-buf machine)
-              n-outs)
-             pt)
-  ;; Keep the GC-managed C strings alive for the duration of the FFI call.
-  (void/reference-sink text-owners)
-  (void/reference-sink pt)
+  (define status
+    (call-with-input-buffer
+     machine
+     (lambda (inputs)
+       (for ([arg (in-vector pt)] [i (in-naturals)])
+         (store-rival-input! machine i arg 'rival-apply))
+       (rival_machine_apply_any_to_mpfr
+        machine inputs n-args hints
+        (*rival-max-iterations*)
+        (output-policy partial?)
+        (rival-machine-out-buf machine)
+        (length (rival-machine-discs machine))))))
+  (check-ok! 'rival-apply status pt)
   (convert-outputs machine))
 
 
@@ -668,19 +672,13 @@
 (define (call-with-rival-rect who machine rect proc)
   (define n-args (vector-length rect))
   (check-arity! who "rectangle" machine n-args)
-  (define inputs (rival-machine-input-buf machine))
-  (define text-owners '())
-  (for ([i (in-range n-args)]
-        [iv (in-vector rect)])
-    (for ([j (in-range 2)])
-      (define endpoint (if (zero? j) (ival-lo iv) (ival-hi iv)))
-      (define owner (store-rival-input! machine (+ (* 2 i) j) endpoint who))
-      (when owner (set! text-owners (cons owner text-owners)))))
-  (define results (call-with-values (lambda () (proc inputs n-args)) list))
-  ;; `inputs` contains raw C pointers, so the GC cannot find these owners by
-  ;; scanning the array. Keep them reachable until the FFI call has returned.
-  (void/reference-sink text-owners)
-  (apply values results))
+  (call-with-input-buffer
+   machine
+   (lambda (inputs)
+     (for ([iv (in-vector rect)] [i (in-naturals)])
+       (store-rival-input! machine (* 2 i) (ival-lo iv) who)
+       (store-rival-input! machine (add1 (* 2 i)) (ival-hi iv) who))
+     (proc inputs n-args))))
 
 (define (analysis->ival analysis)
   (match analysis
