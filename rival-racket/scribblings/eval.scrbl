@@ -72,12 +72,10 @@ preconditions, tests, @code{try}/@code{catch} blocks, and others.
 @section{Intervals}
 
 @defstruct*[ival
-  ([lo (or/c real? string? bigfloat? boolean?)]
-   [hi (or/c real? string? bigfloat? boolean?)])]{
+  ([lo (or/c bigfloat? boolean?)]
+   [hi (or/c bigfloat? boolean?)])]{
 An interval with endpoints @racket[lo] and @racket[hi].
-The analysis API accepts strings, real numbers, booleans, and
-@racket[bigfloat?] values as endpoints. This struct is used for input ranges
-and for the boolean result of analysis.
+For real-valued intervals, both endpoints are @racket[bigfloat?] values.
 For boolean intervals returned by @racket[rival-analyze], a true
 @racket[lo] means definite failure; otherwise, a true @racket[hi]
 means possible failure.
@@ -258,8 +256,7 @@ likely sufficient for most use cases.
   ival?]{
 Returns a boolean @racket[ival?] describing all-outputs-required failure over
 the supplied @racket[input-ranges], using the endpoint interpretation
-described above. Each input is still an @racket[ival?]; its lower and upper
-fields may be strings, real numbers, booleans, or @racket[bigfloat?] values.
+described above.
 }
 
 @defproc[
