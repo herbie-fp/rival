@@ -1,43 +1,24 @@
-import numpy as np
-import requests
-from matplotlib import pyplot as plt, ticker
-import matplotlib
-import pandas as pd
-import json
-import argparse
+from collections import Counter
 
-def load_outcomes(path):
-    outcomes = json.load(open(path, "r"))["density"]
-    outcomes = pd.DataFrame(outcomes, columns=['precision', 'count'])
-    return outcomes
+import matplotlib.pyplot as plt
 
-def plot_density(args):
-    rival = load_outcomes(args.timeline)
-    rival['precision'] = np.array(rival['precision'], dtype=float) - np.array(rival['precision'], dtype=float) % 0.05
-    rival = rival.groupby(by=['precision'], as_index=False, sort=True).sum()
-    
-    fig, ax = plt.subplots(figsize=(4, 3))
-    
-    ax.bar(rival['precision']+0.025, rival["count"], color="red", alpha=0.7, width=0.05, label='reval')
-    
-    ax.set_ylabel("Number of operations")
-    ax.set_xlabel("Precision (normalized)")
-    ax.yaxis.grid(True, linestyle='-', which='major', color='grey', alpha=0.3)
+from plot_common import bars, load_timeline, macro, save
 
-    print("\\newcommand{\\DensityPercentageOfLowerPrecision}{" + str(round(rival["count"][:4].sum() / rival["count"].sum() * 100, 2)) + "}")
-    
-    plt.legend()
-    plt.tight_layout()
-    plt.savefig(args.path + "/density_plot.pdf", format="pdf")
-    
-    ax.set_title("Density plot")
-    plt.tight_layout()
-    plt.savefig(args.path + "/density_plot.png", format="png")
-
-parser = argparse.ArgumentParser(prog='histograms.py', description='Script outputs mixed precision histograms for a Herbie run')
-parser.add_argument('-t', '--timeline', dest='timeline', default="report/timeline.json")
-parser.add_argument('-o', '--output-path', dest='path', default="report")
-
-args = parser.parse_args()
-matplotlib.rcParams.update({'font.size': 12})
-plot_density(args)
+timeline, path = load_timeline()
+plt.rcParams.update({"font.size": 12})
+fig, ax = plt.subplots(figsize=(4, 3))
+for tool, key in [("rival", "density"), ("rival-early-exit", "density-early-exit")]:
+    if key not in timeline:
+        continue
+    counts = Counter()
+    for precision, count in timeline[key]:
+        x = float(precision)
+        counts[x - x % 0.05] += count
+    xs = sorted(counts)
+    bars(ax, tool, [x + 0.025 for x in xs], [counts[x] for x in xs], 0.05)
+    if tool == "rival" and counts:
+        fraction = sum(counts[x] for x in xs[:4]) / sum(counts.values())
+        macro("DensityPercentageOfLowerPrecision", round(100 * fraction, 2))
+ax.set_xlabel("Precision (normalized)")
+ax.set_ylabel("Number of operations")
+save(ax, path, "density_plot", "Density plot")
