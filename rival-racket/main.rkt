@@ -40,7 +40,22 @@
 (struct exn:rival:unsamplable exn:rival (pt))
 (struct execution (name number precision time memory iteration) #:prefab)
 (struct discretization (type target convert))
-(struct ival (lo hi) #:transparent)
+(struct ival (lo hi)
+  #:transparent
+  #:guard
+  (lambda (lo hi who)
+    (match* (lo hi)
+      [((? bigfloat?) (? bigfloat?)) (values lo hi)]
+      [((? boolean?) (? boolean?)) (values lo hi)]
+      [(_ _)
+       (unless (or (bigfloat? lo) (boolean? lo))
+         (raise-argument-error who "(or/c bigfloat? boolean?)" 0 lo hi))
+       (unless (or (bigfloat? hi) (boolean? hi))
+         (raise-argument-error who "(or/c bigfloat? boolean?)" 1 lo hi))
+       (raise-arguments-error who
+                              "endpoints must both be bigfloats or both be booleans"
+                              "lo" lo
+                              "hi" hi)])))
 
 (define (bf->bool x)
   (and (not (bfzero? x)) #t))
