@@ -159,18 +159,25 @@ can be evaluated at specific input points using @racket[rival-apply].
 @defproc[
   (rival-apply
     [machine rival-machine?]
-    [point (vectorof (or/c bigfloat? boolean?))]
+    [point (vectorof (or/c real? string? bigfloat? boolean?))]
     [hints (or/c rival-hints? #f) #f]
     [#:partial? partial? any/c #f])
   (vectorof (or/c T 'invalid))]{
 Evaluates the compiled real expression on an input point represented
-as a vector of bigfloats and booleans. @racket[point] must be the same length as
+as a vector of typed Rival values. @racket[point] must be the same length as
 the list @racket[vars] passed to @racket[rival-compile]. The output
 is a vector of output values of the same length as the @racket[exprs]
 passed to @racket[rival-compile]. Moreover, the output values are
 the same types @racket[T] as used in the corresponding @racket[discretization].
 The optional @racket[hints] argument, if provided, can be obtained
 from @racket[rival-analyze-with-hints] and may improve performance.
+
+Native results are transferred as MPFR values at their full working precision.
+Racket makes independent bigfloat copies and calls each discretization's
+@racket[convert] procedure to obtain the final output. The supplied bigfloat is
+an interval endpoint whose rounding to the compiled output type has converged;
+it is not guaranteed to round correctly to an arbitrary different type.
+Conversion procedures must agree with the discretization's @racket[type].
 
 If the @racket[point] is an invalid input to at least one of the
 @racket[exprs] passed to @racket[rival-compile], @racket[rival-apply]

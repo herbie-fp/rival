@@ -9,10 +9,11 @@
          "ops.rkt")
 
 ;; No contract for functions that tend to be extremely hot.
-(provide rival-apply
-         rival-apply/f64
-         rival-analyze-with-hints
-         rival-analyze)
+;; RivalI = text/f64/bool/int/bf
+(provide rival-apply                    ; <RivalI>*         -> <convert(bf)>+
+         rival-apply/f64                ; <f64>*            -> <f64>+
+         rival-analyze-with-hints       ; <RivalI, RivalI>* -> <ival[bool]>+
+         rival-analyze)                 ; <RivalI, RivalI>* -> <ival[bool]>+
 
 (provide (contract-out [rival-compile compile/c]
                        [baseline-compile compile/c]
@@ -44,18 +45,96 @@
 (define (bf->bool x)
   (and (not (bfzero? x)) #t))
 
-(define (input->bf x)
-  (if (boolean? x)
-      (bf (if x 1 0))
-      x))
-
 (define (input->double x)
   (if (boolean? x)
       (if x 1.0 0.0)
       x))
 
+(define _rival-input-value (_union _pointer _double _stdbool _int64 _uint64 _mpfr-pointer _pointer))
+(define-cstruct _rival-input ([kind _uint32] [value _rival-input-value]))
+(define-cstruct _rival-rational ([numerator _int64] [denominator _uint64]))
+
+(define min-i64 (- (expt 2 63)))
+(define max-i64 (sub1 (expt 2 63)))
+(define max-u64 (sub1 (expt 2 64)))
+
+(define (text->c-string text who)
+  (when (string-contains? text (string #\nul))
+    (raise-arguments-error who "input string contains an embedded NUL character"
+                           "input" text))
+  (define bytes (string->bytes/utf-8 text))
+  (define ptr (malloc (add1 (bytes-length bytes)) 'atomic-interior))
+  (for ([i (in-range (bytes-length bytes))])
+    (ptr-set! ptr _ubyte i (bytes-ref bytes i)))
+  (ptr-set! ptr _ubyte (bytes-length bytes) 0)
+  ptr)
+
+;; TAGS:
+;;    Text = 0,
+;;    F64 = 1,
+;;    Bool = 2,
+;;    I64 = 3,
+;;    U64 = 4,
+;;    Mpfr = 5,
+;;    Rational = 6,
+
+(define (rival-input-for value who rational-pair-buf pair-index)
+  ;; The union members are in tag order. Write the selected member at its
+  ;; native width, including when a pointer is smaller than the union.
+  (define (tag kind raw owner)
+    (define storage (malloc _rival-input-value 'atomic-interior))
+    (memset storage 0 (ctype-sizeof _rival-input-value))
+    (define union-value (ptr-ref storage _rival-input-value))
+    (union-set! union-value kind raw)
+    (values (make-rival-input kind union-value) owner))
+  (define (text-input text)
+    (define ptr (text->c-string text who))
+    (tag 0 ptr ptr))
+  (cond
+    ; Bool
+    [(boolean? value) (tag 2 value #f)]
+    ; MPFR
+    [(bigfloat? value) (tag 5 value value)]
+    ; Integers that fit native tags avoid string conversion and parsing.
+    [(and (exact-integer? value) (<= min-i64 value max-i64))
+     (tag 3 value #f)]
+    [(and (exact-integer? value) (<= 0 value max-u64))
+     (tag 4 value #f)]
+    ; A rational uses two native integer cells when both components fit.
+    [(and (rational? value) (exact? value) (not (integer? value)))
+     (define numerator-value (numerator value))
+     (define denominator-value (denominator value))
+     (if (and (<= min-i64 numerator-value max-i64)
+              (<= 1 denominator-value max-u64))
+         (let ([rational
+                (make-rival-rational numerator-value denominator-value)])
+           (ptr-set! rational-pair-buf _rival-rational pair-index rational)
+           (tag 6
+                (ptr-add rational-pair-buf
+                         (* pair-index (ctype-sizeof _rival-rational)))
+                #f))
+         (text-input (number->string value)))]
+    ; String input
+    [(string? value) (text-input value)]
+    ; Exact rationals and integers outside the native ranges
+    [(and (real? value) (exact? value)) (text-input (number->string value))]
+    ; f64
+    [(flonum? value) (tag 1 value #f)]
+    ; Rational #2
+    [(and (real? value) (inexact? value))
+     (define exact-value (inexact->exact value))
+     (text-input (number->string exact-value))]
+    [else
+     (raise-argument-error
+      who "real number, boolean, string, or bigfloat" value)]))
+
 (define boolean-discretization (discretization 'bool 53 bf->bool))
-(define flonum-discretization (discretization 'f64 53 bigfloat->flonum))
+(define flonum-discretization
+  (discretization 'f64 53
+                  (lambda (value)
+                    ;; Match the native f64 convergence check.
+                    (parameterize ([bf-rounding-mode 'nearest])
+                      (bigfloat->flonum value)))))
 
 (define *rival-max-precision* (make-parameter 10000))
 (define *rival-max-iterations* (make-parameter 5))
@@ -79,7 +158,7 @@
 
 (define-ffi-definer define-rival (ffi-lib lib-path))
 
-(define abi-version 3)
+(define abi-version 4)
 (define-rival rival_version (_fun -> _uint32))
 (let ([v (rival_version)])
   (unless (= v abi-version)
@@ -218,29 +297,32 @@
 
 (define _apply-fun
   (_fun _pointer _pointer _size _pointer _uint32 _rival-output-policy _pointer _size -> _rival-error))
-(define-rival rival_machine_apply _apply-fun)
-(define-rival rival_machine_apply_f64 _apply-fun)
+(define-rival rival_machine_apply_any_to_mpfr _apply-fun)
+(define-rival rival_machine_apply_f64_to_f64 _apply-fun)
 
-(define-rival rival_machine_analyze
+(define _analyze-fun
               (_fun _pointer
                     _pointer
                     _size
                     _pointer
                     _rival-output-policy
-                    (analysis : (_ptr o _rival-analysis))
-                    (converged : (_ptr o _stdbool))
-                    (hints : (_ptr o _pointer))
+                    ;; Native failures can leave outputs untouched. Initialize
+                    ;; them so the FFI wrapper never reads uninitialized data.
+                    (analysis : (_ptr io _rival-analysis) = 'valid)
+                    (converged : (_ptr io _stdbool) = #f)
+                    (hints : (_ptr io _pointer) = #f)
                     ->
                     (status : _rival-error)
                     ->
                     (values status analysis converged hints)))
+(define-rival rival_machine_analyze _analyze-fun)
 (define-rival rival_machine_analyze/no-hints
               (_fun _pointer
                     _pointer
                     _size
                     (_pointer = #f)
                     _rival-output-policy
-                    (analysis : (_ptr o _rival-analysis))
+                    (analysis : (_ptr io _rival-analysis) = 'valid)
                     (_pointer = #f)
                     (_pointer = #f)
                     ->
@@ -270,16 +352,17 @@
                     ->
                     (values status names len)))
 
-;; `arg-buf` holds 2 * n-vars mpfr pointers: apply uses the first n-vars,
-;; analyze uses all of them as lo/hi pairs. `arg-bfs` and `out-bfs` keep the
-;; pointed-to bigfloats alive, since the buffers are not traced.
+;; `input-buf` holds tagged RivalInput structs for point or range calls.
+;; `input-owners` roots borrowed bigfloats and strings. Rational pairs live in their own buffer.
+;; `out-buf` receives borrowed pointers owned by the native machine.
+;; The f64 buffers serve the f64 apply fast path.
 (struct rival-machine
         (ptr n-vars
              discs
-             arg-buf
-             arg-bfs
+             input-buf
+             input-owners
+             rational-pair-buf
              out-buf
-             out-bfs
              f64-arg-buf
              f64-out-buf
              instruction-names
@@ -433,21 +516,14 @@
   (unless (eq? machine-status 'ok)
     (raise-arguments-error who "Rival rejected the expressions" "exprs" exprs))
 
-  (define arg-buf (malloc _pointer (* 2 n-vars) 'atomic-interior))
+  (define input-buf
+    (malloc _rival-input (max 1 (* 2 n-vars)) 'atomic-interior))
+  (define rational-pair-buf
+    (malloc _rival-rational (max 1 (* 2 n-vars)) 'atomic-interior))
   (define out-buf (malloc _pointer n-exprs 'atomic-interior))
   (define f64-arg-buf (malloc _double n-vars 'atomic-interior))
   (define f64-out-buf (malloc _double n-exprs 'atomic-interior))
   (define exec-buf (malloc _execution-record profile-capacity 'atomic-interior))
-
-  (define arg-bfs (make-vector (* 2 n-vars) #f))
-
-  ;; Rival writes outputs already rounded to their type, so a double's precision holds them.
-  (define out-bfs
-    (parameterize ([bf-precision 53])
-      (build-vector n-exprs (lambda (_) (bf 0.0)))))
-  (for ([i (in-range n-exprs)]
-        [x (in-vector out-bfs)])
-    (ptr-set! out-buf _mpfr-pointer i x))
 
   (define-values (names-status names-ptr names-len) (rival_machine_instruction_names machine-ptr))
   (check-ok! who names-status exprs)
@@ -460,10 +536,10 @@
     (rival-machine machine-ptr
                    n-vars
                    discs
-                   arg-buf
-                   arg-bfs
+                   input-buf
+                   (make-vector (* 2 n-vars) #f)
+                   rational-pair-buf
                    out-buf
-                   out-bfs
                    f64-arg-buf
                    f64-out-buf
                    instruction-names
@@ -471,6 +547,20 @@
                    profile-capacity))
   (register-finalizer machine free-machine)
   machine)
+
+(define (store-rival-input! machine index value who)
+  (define-values (input owner)
+    (rival-input-for value who (rival-machine-rational-pair-buf machine) index))
+  (vector-set! (rival-machine-input-owners machine) index owner)
+  (ptr-set! (rival-machine-input-buf machine) _rival-input index input))
+
+;; The GC cannot trace pointers in input-buf. Retain their owners until Rust
+;; has copied the inputs, then release them even if marshaling raised an error.
+(define (call-with-input-buffer machine proc)
+  (dynamic-wind
+   void
+   (lambda () (proc (rival-machine-input-buf machine)))
+   (lambda () (vector-fill! (rival-machine-input-owners machine) #f))))
 
 (define (check-arity! who what machine n)
   (unless (= n (rival-machine-n-vars machine))
@@ -496,36 +586,52 @@
 (define (output-policy partial?)
   (if partial? 'allow_partial 'require_all))
 
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RIVAL APPLY ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Copy all borrowed results before invoking user conversion procedures, which
+;; may retain their arguments or call this machine again. Copy at source
+;; precision so transport does not introduce an intermediate rounding.
+(define (copy-outputs machine)
+  (define out-bfs
+    (for/vector ([i (in-range (length (rival-machine-discs machine)))])
+      (define value (ptr-ref (rival-machine-out-buf machine) _mpfr-pointer i))
+      (if (bfnan? value)
+          'invalid
+          (parameterize ([bf-precision (bigfloat-precision value)])
+            (bfcopy value)))))
+  (void/reference-sink machine)
+  out-bfs)
+
+(define (convert-outputs machine)
+  (for/vector ([value (in-vector (copy-outputs machine))]
+               [disc (in-list (rival-machine-discs machine))])
+    (if (eq? value 'invalid)
+        'invalid
+        ((discretization-convert disc) value))))
+
+;; Strictly <text/f64/bool/int/bf>* -> <convert(bf)>+
 (define (rival-apply machine pt [hints #f] #:partial? [partial? #f])
   (define n-args (vector-length pt))
   (check-arity! 'rival-apply "point" machine n-args)
   (check-hints! 'rival-apply machine hints)
-  (define arg-buf (rival-machine-arg-buf machine))
-  (define arg-bfs (rival-machine-arg-bfs machine))
-  (for ([i (in-range n-args)]
-        [arg (in-vector pt)])
-    (define x (input->bf arg))
-    (vector-set! arg-bfs i x)
-    (ptr-set! arg-buf _mpfr-pointer i x))
-  (define out-bfs (rival-machine-out-bfs machine))
-  (define n-outs (vector-length out-bfs))
-  (check-ok! 'rival-apply
-             (rival_machine_apply machine
-                                  arg-buf
-                                  n-args
-                                  hints
-                                  (*rival-max-iterations*)
-                                  (output-policy partial?)
-                                  (rival-machine-out-buf machine)
-                                  n-outs)
-             pt)
-  (for/vector #:length n-outs
-              ([bf (in-vector out-bfs)]
-               [disc (in-list (rival-machine-discs machine))])
-    (if (bfnan? bf)
-        'invalid
-        ((discretization-convert disc) bf))))
+  (define status
+    (call-with-input-buffer
+     machine
+     (lambda (inputs)
+       (for ([arg (in-vector pt)] [i (in-naturals)])
+         (store-rival-input! machine i arg 'rival-apply))
+       (rival_machine_apply_any_to_mpfr
+        machine inputs n-args hints
+        (*rival-max-iterations*)
+        (output-policy partial?)
+        (rival-machine-out-buf machine)
+        (length (rival-machine-discs machine))))))
+  (check-ok! 'rival-apply status pt)
+  (convert-outputs machine))
 
+
+;; Strictly <f64>* -> <f64>+
 (define (rival-apply/f64 machine pt [hints #f] #:partial? [partial? #f])
   (define n-args (vector-length pt))
   (check-arity! 'rival-apply/f64 "point" machine n-args)
@@ -538,14 +644,14 @@
   (define n-outs (length discs))
   (define outs (rival-machine-f64-out-buf machine))
   (check-ok! 'rival-apply/f64
-             (rival_machine_apply_f64 machine
-                                      args
-                                      n-args
-                                      hints
-                                      (*rival-max-iterations*)
-                                      (output-policy partial?)
-                                      outs
-                                      n-outs)
+             (rival_machine_apply_f64_to_f64 machine
+                                            args
+                                            n-args
+                                            hints
+                                            (*rival-max-iterations*)
+                                            (output-policy partial?)
+                                            outs
+                                            n-outs)
              pt)
   (for/vector #:length n-outs
               ([i (in-range n-outs)]
@@ -556,21 +662,23 @@
       [(eq? (discretization-type disc) 'bool) (not (zero? x))]
       [else x])))
 
-;; Loads `rect` into the machine's argument buffer and returns its length.
-(define (load-rect! who machine rect)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RIVAL ANALYZE ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;;;;;;;;;;;;;;;;;;;;;; HELPERS ;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+
+;; Calls `proc` with the reusable buffer of typed Rival inputs for `rect`.
+(define (call-with-rival-rect who machine rect proc)
   (define n-args (vector-length rect))
   (check-arity! who "rectangle" machine n-args)
-  (define arg-buf (rival-machine-arg-buf machine))
-  (define arg-bfs (rival-machine-arg-bfs machine))
-  (for ([i (in-range n-args)]
-        [iv (in-vector rect)])
-    (define lo (input->bf (ival-lo iv)))
-    (define hi (input->bf (ival-hi iv)))
-    (vector-set! arg-bfs (* 2 i) lo)
-    (vector-set! arg-bfs (+ (* 2 i) 1) hi)
-    (ptr-set! arg-buf _mpfr-pointer (* 2 i) lo)
-    (ptr-set! arg-buf _mpfr-pointer (+ (* 2 i) 1) hi))
-  n-args)
+  (call-with-input-buffer
+   machine
+   (lambda (inputs)
+     (for ([iv (in-vector rect)] [i (in-naturals)])
+       (store-rival-input! machine (* 2 i) (ival-lo iv) who)
+       (store-rival-input! machine (add1 (* 2 i)) (ival-hi iv) who))
+     (proc inputs n-args))))
 
 (define (analysis->ival analysis)
   (match analysis
@@ -578,29 +686,32 @@
     ['maybe_invalid (ival #f #t)]
     ['invalid (ival #t #t)]))
 
+;;;;;;;;;;;;;;;;;;;;;; GENERAL ;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Typed Rival endpoints (text, f64, booleans, integers, or MPFR).
 (define (rival-analyze-with-hints machine rect [hints #f] #:partial? [partial? #f])
-  (define n-args (load-rect! 'rival-analyze-with-hints machine rect))
   (check-hints! 'rival-analyze-with-hints machine hints)
   (define-values (status analysis converged hints-ptr)
-    (rival_machine_analyze machine
-                           (rival-machine-arg-buf machine)
-                           n-args
-                           hints
-                           (output-policy partial?)))
+    (call-with-rival-rect
+     'rival-analyze-with-hints machine rect
+     (lambda (bounds n-args)
+       (rival_machine_analyze machine bounds n-args hints (output-policy partial?)))))
   (check-ok! 'rival-analyze-with-hints status rect)
   (define new-hints (rival-hints hints-ptr machine))
   (register-finalizer new-hints free-hints)
   (list (analysis->ival analysis) new-hints converged))
 
 (define (rival-analyze machine rect #:partial? [partial? #f])
-  (define n-args (load-rect! 'rival-analyze machine rect))
   (define-values (status analysis)
-    (rival_machine_analyze/no-hints machine
-                                    (rival-machine-arg-buf machine)
-                                    n-args
-                                    (output-policy partial?)))
+    (call-with-rival-rect
+     'rival-analyze machine rect
+     (lambda (bounds n-args)
+       (rival_machine_analyze/no-hints machine bounds n-args
+                                       (output-policy partial?)))))
   (check-ok! 'rival-analyze status rect)
   (analysis->ival analysis))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (rival-profile machine param)
   (match param

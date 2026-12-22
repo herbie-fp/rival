@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <mpfr.h>
 
-#define RIVAL_ABI_VERSION 3
+#define RIVAL_ABI_VERSION 4
 
 enum RivalError
 #ifdef __cplusplus
@@ -177,6 +177,23 @@ enum RivalOutputPolicy
 typedef uint32_t RivalOutputPolicy;
 #endif // __cplusplus
 
+enum RivalInputKind
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+    RIVAL_INPUT_KIND_TEXT = 0,
+    RIVAL_INPUT_KIND_F64 = 1,
+    RIVAL_INPUT_KIND_BOOL = 2,
+    RIVAL_INPUT_KIND_I64 = 3,
+    RIVAL_INPUT_KIND_U64 = 4,
+    RIVAL_INPUT_KIND_MPFR = 5,
+    RIVAL_INPUT_KIND_RATIONAL = 6,
+};
+#ifndef __cplusplus
+typedef uint32_t RivalInputKind;
+#endif // __cplusplus
+
 typedef struct RivalExprBuilder RivalExprBuilder;
 
 typedef struct RivalHints RivalHints;
@@ -186,6 +203,26 @@ typedef struct RivalMachine RivalMachine;
 typedef struct RivalMachineOptions RivalMachineOptions;
 
 typedef uint32_t RivalExpr;
+
+typedef struct {
+    int64_t numerator;
+    uint64_t denominator;
+} RivalRational;
+
+typedef union {
+    const char *text;
+    double f64_value;
+    bool bool_value;
+    int64_t i64_value;
+    uint64_t u64_value;
+    mpfr_srcptr mpfr_value;
+    const RivalRational *rational_value;
+} RivalInputValue;
+
+typedef struct {
+    uint32_t kind;
+    RivalInputValue value;
+} RivalInput;
 
 typedef struct {
     int32_t instruction_idx;
@@ -257,26 +294,35 @@ size_t rival_machine_var_count(const RivalMachine *machine);
 
 size_t rival_machine_expr_count(const RivalMachine *machine);
 
-RivalError rival_machine_apply(RivalMachine *machine,
-                               const mpfr_srcptr *args,
-                               size_t n_args,
-                               const RivalHints *hints,
-                               uint32_t max_iterations,
-                               RivalOutputPolicy policy,
-                               const mpfr_ptr *out,
-                               size_t n_out);
+/**
+ * Apply typed point values. Text inputs are parsed by Rust at each
+ * instruction's working precision.
+ */
+RivalError rival_machine_apply_any_to_mpfr(RivalMachine *machine,
+                                           const RivalInput *args,
+                                           size_t n_args,
+                                           const RivalHints *hints,
+                                           uint32_t max_iterations,
+                                           RivalOutputPolicy policy,
+                                           mpfr_srcptr *out,
+                                           size_t n_out);
 
-RivalError rival_machine_apply_f64(RivalMachine *machine,
-                                   const double *args,
-                                   size_t n_args,
-                                   const RivalHints *hints,
-                                   uint32_t max_iterations,
-                                   RivalOutputPolicy policy,
-                                   double *out,
-                                   size_t n_out);
+RivalError rival_machine_apply_f64_to_f64(RivalMachine *machine,
+                                          const double *args,
+                                          size_t n_args,
+                                          const RivalHints *hints,
+                                          uint32_t max_iterations,
+                                          RivalOutputPolicy policy,
+                                          double *out,
+                                          size_t n_out);
 
+/**
+ * Analyze typed bounds supplied as `[lo0, hi0, lo1, hi1, ...]`.
+ * Text values are parsed as exact decimal or integer-fraction numerals. Other
+ * kinds carry native f64, bool, integer, or MPFR values.
+ */
 RivalError rival_machine_analyze(RivalMachine *machine,
-                                 const mpfr_srcptr *rect,
+                                 const RivalInput *bounds,
                                  size_t n_args,
                                  const RivalHints *hints,
                                  RivalOutputPolicy policy,
