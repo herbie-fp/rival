@@ -50,7 +50,7 @@
       (if x 1.0 0.0)
       x))
 
-(define _rival-input-value (_union _pointer _double _stdbool _int64 _uint64 _pointer))
+(define _rival-input-value (_union _pointer _double _stdbool _int64 _uint64 _mpfr-pointer _pointer))
 (define-cstruct _rival-input ([kind _uint32] [value _rival-input-value]))
 (define-cstruct _rival-rational ([numerator _int64] [denominator _uint64]))
 
@@ -79,27 +79,27 @@
 ;;    Rational = 6,
 
 (define (rival-input-for value who rational-pair-buf pair-index)
-  (define (tag kind ctype raw owner)
-    (values (make-rival-input kind (cast raw ctype _rival-input-value)) owner))
-  (define (text-input text)
-    (define ptr (text->c-string text who))
-    (tag 0 _pointer ptr ptr))
-  (define (bool-input value)
+  ;; The union members are in tag order. Write the selected member at its
+  ;; native width, including when a pointer is smaller than the union.
+  (define (tag kind raw owner)
     (define storage (malloc _rival-input-value 'atomic-interior))
     (memset storage 0 (ctype-sizeof _rival-input-value))
     (define union-value (ptr-ref storage _rival-input-value))
-    (union-set! union-value 2 value)
-    (values (make-rival-input 2 union-value) storage))
+    (union-set! union-value kind raw)
+    (values (make-rival-input kind union-value) owner))
+  (define (text-input text)
+    (define ptr (text->c-string text who))
+    (tag 0 ptr ptr))
   (cond
     ; Bool
-    [(boolean? value) (bool-input value)]
+    [(boolean? value) (tag 2 value #f)]
     ; MPFR
-    [(bigfloat? value) (tag 5 _mpfr-pointer value value)]
+    [(bigfloat? value) (tag 5 value value)]
     ; Integers that fit native tags avoid string conversion and parsing.
     [(and (exact-integer? value) (<= min-i64 value max-i64))
-     (tag 3 _int64 value #f)]
+     (tag 3 value #f)]
     [(and (exact-integer? value) (<= 0 value max-u64))
-     (tag 4 _uint64 value #f)]
+     (tag 4 value #f)]
     ; A rational uses two native integer cells when both components fit.
     [(and (rational? value) (exact? value) (not (integer? value)))
      (define numerator-value (numerator value))
@@ -109,7 +109,7 @@
          (let ([rational
                 (make-rival-rational numerator-value denominator-value)])
            (ptr-set! rational-pair-buf _rival-rational pair-index rational)
-           (tag 6 _pointer
+           (tag 6
                 (ptr-add rational-pair-buf
                          (* pair-index (ctype-sizeof _rival-rational)))
                 #f))
@@ -119,7 +119,7 @@
     ; Exact rationals and integers outside the native ranges
     [(and (real? value) (exact? value)) (text-input (number->string value))]
     ; f64
-    [(flonum? value) (tag 1 _double value #f)]
+    [(flonum? value) (tag 1 value #f)]
     ; Rational #2
     [(and (real? value) (inexact? value))
      (define exact-value (inexact->exact value))
