@@ -14,7 +14,7 @@ bottom = np.zeros(len(tools))
 for kind, label, color in [("zero", "zero", "tab:blue"), ("nonzero", "non-zero", "tab:orange"),
                            ("infinite", "infinite", "tab:green")]:
     values = [counts[tool, kind] for tool in tools]
-    ax.bar(range(len(tools)), values, bottom=bottom, label=label, color=color)
+    ax.bar(range(len(tools)), values, width=0.62, bottom=bottom, label=label, color=color)
     for i, value in enumerate(values):
         if value > 300:
             ax.text(i, bottom[i] + value / 2, str(value), ha="center", va="center")

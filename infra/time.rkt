@@ -93,10 +93,6 @@
         (evaluate rival-machine))
       (define-values (early-status early-exs early-time early-iter early-executions)
         (evaluate early-machine))
-      (define baseline-precision
-        (for/fold ([prec 0]) ([exec (in-vector baseline-executions)]
-                              #:when (>= (execution-number exec) 0))
-          (max prec (execution-precision exec))))
       (define tuned? (> baseline-iteration 0))
       (when (and tuned? (not tuned-bench))
         (set! tuned-bench #t)
@@ -137,7 +133,7 @@
                           (λ (bits) (max bits (execution-precision exec))) 53))
           (for ([bits (in-hash-values peaks)])
             (hash-update! (hash-ref timeline 'density) (list tool bits) add1 0))
-          (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool baseline-precision)
+          (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool baseline-iteration)
                         (λ (totals)
                           (cons (+ (car totals) (for/sum ([bits (in-hash-values peaks)]) bits))
                                 (+ (cdr totals) (hash-count peaks))))
@@ -148,7 +144,7 @@
         (define (comparable? status)
           (and (eq? baseline-status 'valid) (eq? status 'valid)))
         (define (record-speed tool iter time)
-          (hash-update! (hash-ref timeline 'speed) (list tool iter baseline-precision)
+          (hash-update! (hash-ref timeline 'speed) (list tool iter baseline-iteration)
                         (match-lambda
                           [(list elapsed baseline-elapsed count)
                            (list (+ elapsed time) (+ baseline-elapsed baseline-apply-time) (add1 count))])
@@ -409,7 +405,7 @@
     (html-add-plot html-port "density_cdf_plot.png" #:width 400 #:height 300)
     (html-add-plot html-port "precision_plot.png" #:width 400 #:height 300)
     (html-add-plot html-port "histogram_valid.png" #:width 650 #:height 275)
-    (html-add-plot html-port "histogram_all.png" #:width 650 #:height 200))
+    (html-add-plot html-port "histogram_all.png" #:width 650 #:height 275))
 
   (when profile-port
     (html-write-profile html-port)))

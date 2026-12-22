@@ -2,16 +2,16 @@ from collections import Counter, defaultdict
 
 import matplotlib.pyplot as plt
 
-from plot_common import load_timeline, save
+from plot_common import load_timeline, save, uniform_precision_labels
 
 
 def speed_plot(rows, path):
     times = defaultdict(Counter)
     baseline = defaultdict(Counter)
-    for tool, iteration, precision, elapsed, reference, _ in rows:
-        if iteration >= 1:
-            times[tool][precision] += elapsed
-            baseline[tool][precision] += reference
+    for tool, iteration, baseline_iteration, elapsed, reference, _ in rows:
+        if iteration >= 1 and baseline_iteration >= 1:
+            times[tool][baseline_iteration] += elapsed
+            baseline[tool][baseline_iteration] += reference
 
     fig, ax = plt.subplots(figsize=(4, 2.5))
     keys = sorted(set(times["rival"]) | set(times["rival-early-exit"]))
@@ -27,12 +27,12 @@ def speed_plot(rows, path):
                   else float("nan") for x in xs]
         ax.plot([keys.index(x) for x in xs], ratios, style, linewidth=2.0, color=color, label=tool)
 
-    plot("rival", ".-", "r")
     plot("baseline", "--", "g")
     plot("rival-early-exit", ".-", "b")
+    plot("rival", ".-", "r")
     ax.set_ylabel("Ratio")
     ax.set_xlabel("True uniform precision")
-    ax.set_xticks(range(len(keys)), [f"$2^{{{i+7}}}$" for i in range(len(keys))])
+    ax.set_xticks(range(len(keys)), uniform_precision_labels(keys))
     save(ax, path, "ratio_plot_precision_base_norm", "Ratio plot per precision, Baseline normalized")
 
 

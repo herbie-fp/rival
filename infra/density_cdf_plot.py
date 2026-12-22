@@ -8,8 +8,8 @@ from plot_common import load_timeline
 timeline, path = load_timeline()
 styles = {
     "baseline": ("green", "--"),
-    "rival": ("red", "-."),
     "rival-early-exit": ("blue", ":"),
+    "rival": ("red", "-."),
 }
 counts = {tool: Counter() for tool in styles}
 for tool, bits, count in timeline["density"]:
@@ -31,7 +31,7 @@ for tool, (color, style) in styles.items():
             linewidth=2, label=tool)
 
 ax.set_xscale("log", base=2)
-ax.set_xticks([53, 256, 1024, 4096, 32256], ["53", "256", "1,024", "4,096", "32,256"])
+ax.set_xticks([2**exponent for exponent in range(6, 15)])
 ax.set_xlim(53, 32256)
 ax.set_ylim(0, 1)
 ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
