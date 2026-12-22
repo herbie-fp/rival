@@ -8,6 +8,7 @@ use rug::float::{prec_max, prec_min};
 pub enum RivalStrategy {
     Adaptive = 0,
     Baseline = 1,
+    AdaptiveEarlyExit = 2,
 }
 
 pub struct RivalMachineOptions {
@@ -15,7 +16,6 @@ pub struct RivalMachineOptions {
     max_precision: Option<u32>,
     profile_capacity: Option<usize>,
     strategy: Option<Strategy>,
-    early_exit: bool,
 }
 
 impl Default for RivalMachineOptions {
@@ -25,7 +25,6 @@ impl Default for RivalMachineOptions {
             max_precision: None,
             profile_capacity: None,
             strategy: None,
-            early_exit: false,
         }
     }
 }
@@ -48,22 +47,8 @@ impl RivalMachineOptions {
         if let Some(profile_capacity) = self.profile_capacity {
             builder = builder.profile_capacity(profile_capacity);
         }
-        builder.early_exit(self.early_exit)
+        builder
     }
-}
-
-/// Enable the adaptive upper-bound precision-cap early exit at compilation.
-/// Disabled by default; baseline evaluation ignores this option.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_machine_options_set_early_exit(
-    options: *mut RivalMachineOptions,
-    enabled: bool,
-) -> RivalError {
-    status(|| {
-        let options = unsafe { options.as_mut() }.ok_or(RivalError::Misuse)?;
-        options.early_exit = enabled;
-        Ok(())
-    })
 }
 
 fn checked_precision(precision: u32) -> Result<u32, RivalError> {
@@ -137,6 +122,7 @@ pub unsafe extern "C" fn rival_machine_options_set_strategy(
         options.strategy = Some(match RivalStrategy::try_from(strategy)? {
             RivalStrategy::Adaptive => Strategy::Adaptive,
             RivalStrategy::Baseline => Strategy::Baseline,
+            RivalStrategy::AdaptiveEarlyExit => Strategy::AdaptiveEarlyExit,
         });
         Ok(())
     })

@@ -160,6 +160,7 @@ enum RivalStrategy
  {
     RIVAL_STRATEGY_ADAPTIVE = 0,
     RIVAL_STRATEGY_BASELINE = 1,
+    RIVAL_STRATEGY_ADAPTIVE_EARLY_EXIT = 2,
 };
 #ifndef __cplusplus
 typedef uint32_t RivalStrategy;
@@ -371,12 +372,6 @@ RivalError rival_machine_analyze_f64(RivalMachine *machine,
                                      RivalAnalysis *out_analysis,
                                      bool *out_converged,
                                      RivalHints **out_hints);
-
-/**
- * Enable the adaptive upper-bound precision-cap early exit at compilation.
- * Disabled by default; baseline evaluation ignores this option.
- */
-RivalError rival_machine_options_set_early_exit(RivalMachineOptions *options, bool enabled);
 
 RivalError rival_machine_options_new(RivalMachineOptions **out);
 

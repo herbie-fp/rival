@@ -2,7 +2,7 @@
 
 use crate::eval::{
     instructions::InstructionData,
-    machine::{Discretization, Hint, Machine},
+    machine::{Discretization, Hint, Machine, Strategy},
     tricks::{TrickContext, clamp_to_bits},
 };
 use itertools::{enumerate, izip};
@@ -36,7 +36,7 @@ pub(super) fn precision_tuning<D: Discretization>(
             .saturating_add(clamp_to_bits(ctx.logspan(output)))
             .clamp(machine.min_precision, machine.max_precision);
 
-        if machine.early_exit && vprecs[idx] == machine.max_precision {
+        if machine.strategy == Strategy::AdaptiveEarlyExit && vprecs[idx] >= machine.max_precision {
             return true;
         }
 
@@ -88,18 +88,12 @@ pub(super) fn precision_tuning<D: Discretization>(
 }
 
 /// Update a child register with propagated precision requirements
-fn propagate_child(
-    child_reg: usize,
-    bounds: i64,
-    parent_prec: u32,
-    vprecs: &mut [u32],
-) {
+fn propagate_child(child_reg: usize, bounds: i64, parent_prec: u32, vprecs: &mut [u32]) {
     // TODO: We actually don't need clamp_to_bits here-- we can simply cast as u32 because we
     // assume that all stored precisions are positive and a cast won't overflow; see if there's
     // any noticeable performance difference if we don't use clamp_to_bits (likely not significant).
-    vprecs[child_reg] = clamp_to_bits(
-        (vprecs[child_reg] as i64).max((parent_prec as i64).saturating_add(bounds)),
-    );
+    vprecs[child_reg] =
+        clamp_to_bits((vprecs[child_reg] as i64).max((parent_prec as i64).saturating_add(bounds)));
 }
 
 /// Mark instructions that can skip reevaluation and report whether any work remains

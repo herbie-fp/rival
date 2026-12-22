@@ -481,29 +481,29 @@
             ("Memory" "MiB")
             "Baseline-valid, Rival-exit"
             "Mismatches"))
-    (when expression-table
-      (when html-port
-        (fprintf html-port "<h1>~a</h1>" title))
-      (html-write-table html-port "Expression timing" cols)
-      (for ([row (in-list expression-table)])
-        (html-write-row html-port row))
-      (when expression-footer
-        (html-write-footer html-port expression-footer))
-      (html-end-table html-port)
+    (fprintf html-port "<h1>~a</h1>" title)
+    (html-write-table html-port "Expression timing" cols)
+    (for ([row (in-list expression-table)])
+      (html-write-row html-port row))
+    (when expression-footer
+      (html-write-footer html-port expression-footer))
+    (html-end-table html-port)
 
-      (html-add-plot html-port (format "~a/ratio_plot_iter.png" plot-dir) #:width 400 #:height 250)
-      ; (html-add-plot html-port "ratio_plot_precision.png" #:width 400 #:height 250)
-      (html-add-plot html-port (format "~a/ratio_plot_precision_base_norm.png" plot-dir) #:width 400 #:height 250)
-      (html-add-plot html-port (format "~a/point_graph.png" plot-dir) #:width 400 #:height 350)
-      (html-add-plot html-port (format "~a/cnt_per_iters_plot.png" plot-dir) #:width 400 #:height 300)
-      (html-add-plot html-port (format "~a/repeats_plot.png" plot-dir) #:width 400 #:height 300)
-      (html-add-plot html-port (format "~a/density_plot.png" plot-dir) #:width 400 #:height 300)
-      (html-add-plot html-port (format "~a/histogram_valid.png" plot-dir) #:width 650 #:height 275)
-      (html-add-plot html-port (format "~a/histogram_all.png" plot-dir) #:width 650 #:height 200)))
+    (html-add-plot html-port (format "~a/ratio_plot_iter.png" plot-dir) #:width 400 #:height 250)
+    ; (html-add-plot html-port "ratio_plot_precision.png" #:width 400 #:height 250)
+    (html-add-plot html-port (format "~a/ratio_plot_precision_base_norm.png" plot-dir) #:width 400 #:height 250)
+    (html-add-plot html-port (format "~a/point_graph.png" plot-dir) #:width 400 #:height 350)
+    (html-add-plot html-port (format "~a/cnt_per_iters_plot.png" plot-dir) #:width 400 #:height 300)
+    (html-add-plot html-port (format "~a/repeats_plot.png" plot-dir) #:width 400 #:height 300)
+    (html-add-plot html-port (format "~a/density_plot.png" plot-dir) #:width 400 #:height 300)
+    (html-add-plot html-port (format "~a/histogram_valid.png" plot-dir) #:width 650 #:height 275)
+    (html-add-plot html-port (format "~a/histogram_all.png" plot-dir) #:width 650 #:height 200))
 
   (html-write html-port)
-  (write-report-section "Early exit enabled" "early-exit" early-exit-table early-exit-footer)
-  (write-report-section "Early exit disabled" "no-early-exit" default-table default-footer)
+  (when early-exit-table
+    (write-report-section "Early exit enabled" "early-exit" early-exit-table early-exit-footer))
+  (when default-table
+    (write-report-section "Early exit disabled" "no-early-exit" default-table default-footer))
 
   (when profile-port
     (html-write-profile html-port)))

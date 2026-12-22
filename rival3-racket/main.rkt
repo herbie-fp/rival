@@ -250,7 +250,7 @@
 (define _rival-error (_enum '(ok = 0 invalid_input = -1 unsamplable = -2 misuse = -3) _int32))
 (define _execution-record (_list-struct _int32 _uint32 _double _uint32))
 
-(define _rival-strategy (_enum '(adaptive = 0 baseline = 1) _uint32))
+(define _rival-strategy (_enum '(adaptive = 0 baseline = 1 adaptive-early-exit = 2) _uint32))
 (define _rival-output-policy (_enum '(require_all = 0 allow_partial = 1) _uint32))
 (define _rival-disc-type (_enum '(bool = 0 f32 = 1 f64 = 2) _uint32))
 ;; Out-parameters are left unset on error, so accept any value here.
@@ -288,7 +288,6 @@
 (define-rival rival_machine_options_set_max_precision (_fun _pointer _uint32 -> _rival-error))
 (define-rival rival_machine_options_set_profile_capacity (_fun _pointer _size -> _rival-error))
 (define-rival rival_machine_options_set_strategy (_fun _pointer _rival-strategy -> _rival-error))
-(define-rival rival_machine_options_set_early_exit (_fun _pointer _stdbool -> _rival-error))
 
 (define-rival rival_machine_new
               (_fun _pointer
@@ -389,13 +388,13 @@
                                 (lambda (discs) (= (length discs) (length exprs))))])
          (#:early-exit? [early-exit? boolean?])
          [machine rival-machine?]))
-
 (define baseline-compile/c
   (c:->i ([exprs list?] [vars (listof symbol?)]
          [discs (exprs)
                 (and/c (listof discretization/c)
                        (lambda (discs) (= (length discs) (length exprs))))])
          [machine rival-machine?]))
+
 
 (define profile-key/c (or/c 'instructions 'iterations 'bumps 'executions))
 
@@ -484,12 +483,12 @@
      target]))
 
 (define (rival-compile exprs vars discs #:early-exit? [early-exit? #f])
-  (compile-inner exprs vars discs 'adaptive early-exit? 'rival-compile))
+  (compile-inner exprs vars discs (if early-exit? 'adaptive-early-exit 'adaptive) 'rival-compile))
 
 (define (baseline-compile exprs vars discs)
-  (compile-inner exprs vars discs 'baseline #f 'baseline-compile))
+  (compile-inner exprs vars discs 'baseline 'baseline-compile))
 
-(define (make-machine-options who target max-precision profile-capacity strategy early-exit?)
+(define (make-machine-options who target max-precision profile-capacity strategy)
   (define-values (status options) (rival_machine_options_new))
   (unless (eq? status 'ok)
     (raise-arguments-error who "Rival could not allocate machine options"))
@@ -501,17 +500,16 @@
   (set-option! rival_machine_options_set_max_precision "max precision" max-precision)
   (set-option! rival_machine_options_set_profile_capacity "profile capacity" profile-capacity)
   (set-option! rival_machine_options_set_strategy "strategy" strategy)
-  (set-option! rival_machine_options_set_early_exit "early exit" early-exit?)
   options)
 
-(define (compile-inner exprs vars discs strategy early-exit? who)
+(define (compile-inner exprs vars discs strategy who)
   (define n-vars (length vars))
   (define n-exprs (length exprs))
   (define target (discs-target discs who))
   (define max-precision (*rival-max-precision*))
   (define profile-capacity (*rival-profile-executions*))
 
-  (define options (make-machine-options who target max-precision profile-capacity strategy early-exit?))
+  (define options (make-machine-options who target max-precision profile-capacity strategy))
   (define-values (builder-status builder) (rival_expr_builder_new (map symbol->string vars)))
   (unless (eq? builder-status 'ok)
     (rival_machine_options_free options)

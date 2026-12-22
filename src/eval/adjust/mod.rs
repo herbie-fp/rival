@@ -136,8 +136,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         if precision_tuning(machine, hints, &work_repeats, &mut vprecs) {
             return true;
         }
-        any_reevaluation =
-            update_repeats(machine, &mut work_repeats, &vprecs, first_tuning_pass);
+        any_reevaluation = update_repeats(machine, &mut work_repeats, &vprecs, first_tuning_pass);
         if !any_reevaluation {
             return true;
         }
