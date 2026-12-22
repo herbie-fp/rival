@@ -140,14 +140,16 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     }
 
     // Step 3: Update repeats based on new precisions.
-    if !update_repeats(
+    let mut any_reevaluation = update_repeats(
         machine,
         hints,
         &mut work_repeats,
         &vprecs_max,
         first_tuning_pass,
-    ) {
-        // Step 4: If no precision increase, try logspan bumps.
+    );
+
+    // Step 4: If no precision increase, try logspan bumps.
+    if !any_reevaluation {
         // Bumps mode adds precision based on interval width (logspan) rather than slack.
         machine.bumps = machine.bumps.saturating_add(1);
         machine.bumps_activated = true;
@@ -165,13 +167,14 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         ) {
             return true;
         }
-        if !update_repeats(
+        any_reevaluation = update_repeats(
             machine,
             hints,
             &mut work_repeats,
             &vprecs_max,
             first_tuning_pass,
-        ) {
+        );
+        if !any_reevaluation {
             work_repeats.fill(true);
         }
     }
