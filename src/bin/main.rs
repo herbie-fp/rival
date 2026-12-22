@@ -37,7 +37,7 @@ impl Discretization for Fp64Discretization {
 
         let ox = to_ordinal(x);
         let oy = to_ordinal(y);
-        oy.wrapping_sub(ox).unsigned_abs() as usize
+        oy.wrapping_sub(ox).unsigned_abs().min(2) as usize
     }
 }
 
