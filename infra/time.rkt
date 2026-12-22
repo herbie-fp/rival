@@ -11,16 +11,9 @@
 (require json)
 
 (require rival3
-         "profile.rkt"
-         "run-sollya.rkt")
+         "profile.rkt")
 
-(define *sampling-timeout* (make-parameter 20.0)) ; this parameter is used for plots generation
-
-; These parameters are used for latex data
 (define *num-tuned-benchmarks* (make-parameter 0))
-(define *rival-timeout* (make-parameter 0))
-(define *baseline-timeout* (make-parameter 0))
-(define *sollya-timeout* (make-parameter 0))
 
 (define mpfr-get-flt (get-mpfr-fun 'mpfr_get_flt (_fun _mpfr-pointer _rnd_t -> _float)))
 
@@ -58,7 +51,7 @@
   (define files (filter (curryr path-has-extension? #".rival") (directory-list dir #:build? #t)))
   (sort files < #:key index))
 
-(define (time-expr rec timeline sollya-reeval)
+(define (time-expr rec timeline)
   (define exprs (hash-ref rec 'exprs))
   (define vars (hash-ref rec 'vars))
   (define discs (hash-ref rec 'discs))
@@ -74,24 +67,9 @@
     (parameterize ([*rival-max-precision* 32256])
       (rival-compile exprs vars discs #:early-exit? #t)))
 
-  ; Baseline and Sollya machines
   (define baseline-machine
     (parameterize ([*rival-max-precision* 32256])
       (baseline-compile exprs vars discs)))
-
-  (define sollya-machine
-    (and sollya-reeval
-         (match (or (equal? (cdr exprs) `((* (fmod (exp x) (sqrt (cos x))) (exp (neg x))))) ; id 65
-                    (equal? (cdr exprs) `((* (exp (neg w)) (pow l (exp w)))))) ; id 68
-           [#t
-            (printf "Sollya didn't compile due to the bugs in evaluation of:\n\t~a\n" exprs)
-            #f]
-           [#f
-            (with-handlers ([exn:fail? (λ (e)
-                                         (printf "Sollya didn't compile")
-                                         (printf "~a\n" e)
-                                         #f)])
-              (sollya-compile exprs vars 53))]))) ; prec=53 is an imitation of flonum
 
   (define tuned-bench #f)
   (define-values (times mismatches)
@@ -135,6 +113,8 @@
         (when valid?
           (define full (string->symbol (format "~a-no-repeats" tool)))
           (define size (rival-profile machine 'instructions))
+          (when (positive? iter)
+            (hash-update! (hash-ref timeline 'convergence) (list tool iter) add1 0))
           (for ([exec (in-vector executions)])
             (timeline-push! timeline 'instr-executed-cnt (list tool (execution-iteration exec) 1)))
           (for ([n (in-range (add1 iter))])
@@ -159,72 +139,44 @@
                           (λ (bits) (max bits (execution-precision exec))) 53))
           (for ([bits (in-hash-values peaks)])
             (hash-update! (hash-ref timeline 'density) (list tool bits) add1 0))
-          (unless (hash-empty? peaks)
-            (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool uniform-bits)
-                          (λ (totals)
-                            (cons (+ (car totals) (for/sum ([bits (in-hash-values peaks)]) bits))
-                                  (+ (cdr totals) (hash-count peaks))))
-                          '(0 . 0)))))
+          (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool uniform-bits)
+                        (λ (totals)
+                          (cons (+ (car totals) (for/sum ([bits (in-hash-values peaks)]) bits))
+                                (+ (cdr totals) (hash-count peaks))))
+                        '(0 . 0))))
 
-      ; --------------------------- Sollya execution ------------------------------------------------
-      (define-values (sollya-status sollya-exs sollya-apply-time)
-        (cond
-          [sollya-machine
-           (with-handlers ([exn:fail? (λ (e)
-                                        (printf "Sollya failed")
-                                        (printf "~a\n" e)
-                                        (sollya-kill sollya-machine)
-                                        (set! sollya-machine #f)
-                                        (values 'invalid #f 0.0))])
-             (match-define (list internal-time external-time exs status)
-               (sollya-apply sollya-machine pt #:timeout (*sampling-timeout*)))
-             (values status exs external-time))]
-          [else (values 'invalid #f 0.0)]))
+      (when (memq rival-status '(valid unsamplable))
+        ; Keep each adaptive strategy paired with baseline on its own valid points.
+        (define (comparable? status)
+          (and (eq? baseline-status 'valid) (eq? status 'valid)))
+        (define (record-speed tool iter time)
+          (hash-update! (hash-ref timeline 'speed) (list tool iter baseline-precision)
+                        (match-lambda
+                          [(list elapsed baseline-elapsed count)
+                           (list (+ elapsed time) (+ baseline-elapsed baseline-apply-time) (add1 count))])
+                        '(0 0 0)))
+        (define rival-ok? (comparable? rival-status))
+        (define early-ok? (comparable? early-status))
+        (when rival-ok? (record-speed 'rival rival-iter rival-apply-time))
+        (when early-ok? (record-speed 'rival-early-exit early-iter early-time))
 
-      ; Points for expressions where Sollya has not compiled do not go to the plot/speed graphs!
-      ; Also, if Rival's status is invalid - these points do not go to the graphs!
-      ; We treat Rival's results as the right ones since for some benchs Sollya has produced wrong results!
-      (when (and (or (not sollya-reeval) sollya-machine)
-                 (or (equal? rival-status 'valid) (equal? rival-status 'unsamplable)))
-        (when (< sollya-apply-time (*sampling-timeout*))
-          ; Keep each adaptive strategy paired with baseline on its own valid points.
-          (define (comparable? status time)
-            (and (eq? baseline-status 'valid) (eq? status 'valid)
-                 (< (max baseline-apply-time time) (*sampling-timeout*))))
-          (define (record-speed tool reference iter time)
-            (timeline-push! timeline 'outcomes (list reference iter baseline-precision baseline-apply-time))
-            (timeline-push! timeline 'outcomes (list tool iter baseline-precision time)))
-          (define rival-ok? (comparable? rival-status rival-apply-time))
-          (define early-ok? (comparable? early-status early-time))
-          (when rival-ok?
-            (record-speed "valid-rival" "valid-baseline" rival-iter rival-apply-time))
-          (when early-ok?
-            (record-speed "valid-rival-early-exit" "baseline-for-early-exit" early-iter early-time))
-
-          ; The point graph shows successes outside the speed comparison.
-          (define (record-point tool status result time)
-            (when (eq? status 'valid)
-              (define kind (cond [(zero? result) "zero"] [(infinite? result) "inf"] [else "real"]))
-              (timeline-push! timeline 'outcomes
-                              (list (format "~a-~a" kind tool) rival-iter baseline-precision time))))
-          (unless (and rival-ok? early-ok?)
-            (record-point 'baseline baseline-status baseline-exs baseline-apply-time)
-            (record-point 'rival rival-status rival-exs rival-apply-time)
-            (record-point 'rival-early-exit early-status early-exs early-time)
-            (when sollya-machine (record-point 'sollya sollya-status sollya-exs sollya-apply-time)))
-          (unless (or (eq? baseline-status 'valid) (eq? rival-status 'valid) (eq? sollya-status 'valid))
-            (for ([tool '(exit-baseline exit-rival exit-sollya)]
-                  [time (list baseline-apply-time rival-apply-time sollya-apply-time)])
-              (timeline-push! timeline 'outcomes (list (~a tool) rival-iter baseline-precision time))))
-          (unless (or (eq? baseline-status 'valid) (eq? early-status 'valid) (eq? sollya-status 'valid))
-            (timeline-push! timeline 'outcomes (list "exit-rival-early-exit" early-iter baseline-precision early-time))))
-
-        (when (<= (*sampling-timeout*) sollya-apply-time)
-          (*sollya-timeout* (add1 (*sollya-timeout*))))
-        (when (<= (*sampling-timeout*) rival-apply-time)
-          (*rival-timeout* (add1 (*rival-timeout*))))
-        (when (<= (*sampling-timeout*) baseline-apply-time)
-          (*baseline-timeout* (add1 (*baseline-timeout*)))))
+        ; The point graph shows successes outside the speed comparison.
+        (define (record-point tool status result)
+          (when (eq? status 'valid)
+            (define category (cond [(zero? result) 'zero] [(infinite? result) 'infinite] [else 'nonzero]))
+            (hash-update! (hash-ref timeline 'points) (list tool category) add1 0)))
+        (define (record-exit tool)
+          (hash-update! (hash-ref timeline 'points) (list tool 'exit) add1 0))
+        (unless (and rival-ok? early-ok?)
+          (record-point 'baseline baseline-status baseline-exs)
+          (record-point 'rival rival-status rival-exs)
+          (record-point 'rival-early-exit early-status early-exs))
+        (unless (eq? baseline-status 'valid)
+          (unless (eq? rival-status 'valid)
+            (record-exit 'baseline)
+            (record-exit 'rival))
+          (unless (eq? early-status 'valid)
+            (record-exit 'rival-early-exit))))
 
       ; Count differences where baseline is better than rival
       (define rival-baseline-difference
@@ -240,10 +192,6 @@
           [(_ _) #f]))
       (values (cons (cons rival-status (cons rival-apply-time rival-baseline-difference)) times)
               (+ mismatches (if mismatch? 1 0)))))
-
-  ; Zombie process
-  (when sollya-machine
-    (sollya-kill sollya-machine))
 
   (values (cons (cons 'compile compile-time) times) mismatches))
 
@@ -263,12 +211,6 @@
 
 (define (timeline-push! timeline key args*)
   (match key
-    ['outcomes
-     (match-define (list status iter precision time*) args*)
-     (define outcomes-hash (hash-ref timeline key))
-     (match-define (list time num-points)
-       (hash-ref outcomes-hash (list status iter precision) (λ () (list 0 0))))
-     (hash-set! outcomes-hash (list status iter precision) (list (+ time time*) (+ num-points 1)))]
     [(or 'mixsample-rival-early-exit-valid 'mixsample-rival-early-exit-all
          'mixsample-rival-valid
          'mixsample-rival-all
@@ -290,13 +232,16 @@
     (values key
             (for/list ([(bucket value) (in-hash samples)])
               (match key
-                ['outcomes (list (first value) (second bucket) (third bucket) (first bucket) (second value))]
+                ['speed (cons (~a (first bucket)) (append (rest bucket) value))]
+                ['points (list (~a (first bucket)) (~a (second bucket)) value)]
                 ['precision-by-uniform
-                 (list (~a (first bucket)) (second bucket) (exact->inexact (/ (car value) (cdr value))))]
-                [(or 'instr-executed-cnt 'density) (list (~a (first bucket)) (second bucket) value)]
+                 (match-define (cons total count) value)
+                 (list (~a (first bucket)) (second bucket)
+                       (if (zero? count) 0 (exact->inexact (/ total count))))]
+                [(or 'instr-executed-cnt 'density 'convergence) (list (~a (first bucket)) (second bucket) value)]
                 [_ (cons value bucket)])))))
 
-(define (make-expression-table points test-id timeline-port sollya-reeval)
+(define (make-expression-table points test-id timeline-port)
   (newline)
   (define total-c 0.0)
   (define total-v 0.0)
@@ -309,7 +254,7 @@
   (define total-mismatches 0)
 
   (define timeline
-    (for/hash ([key '(outcomes instr-executed-cnt density precision-by-uniform
+    (for/hash ([key '(speed points convergence instr-executed-cnt density precision-by-uniform
                       mixsample-rival-valid mixsample-rival-all
                       mixsample-rival-early-exit-valid mixsample-rival-early-exit-all
                       mixsample-baseline-valid mixsample-baseline-all)])
@@ -325,7 +270,7 @@
         (pretty-print (hash-ref rec 'exprs)))
 
       (define mem-before (current-memory-use 'cumulative))
-      (define-values (data mismatches) (time-expr rec timeline sollya-reeval))
+      (define-values (data mismatches) (time-expr rec timeline))
       (match-define (list c-time v-num v-time i-num i-time u-num u-time rival-baseline-diff)
         (time-exprs data))
       (define mem-after (current-memory-use 'cumulative))
@@ -351,9 +296,6 @@
       (list i t-time c-time v-num v-time i-num i-time u-num u-time mem-mib rival-baseline-diff mismatches)))
   (printf "\nDATA:\n")
   (printf "\tNUMBER OF TUNED BENCHMARKS = ~a\n" (*num-tuned-benchmarks*))
-  (printf "\tRIVAL TIMEOUTS = ~a\n" (*rival-timeout*))
-  (printf "\tBASELINE TIMEOUTS = ~a\n" (*baseline-timeout*))
-  (printf "\tSOLLYA TIMEOUTS = ~a\n" (*sollya-timeout*))
   (printf "\tEXPECTED MISMATCHES = ~a\n" total-mismatches)
 
   (when timeline-port
@@ -427,10 +369,10 @@
     (fprintf port "<section id='profile'><h1>Profiling</h1>")
     (fprintf port "<p class='load-text'>Loading profile data...</p></section>")))
 
-(define (run test-id p timeline-port sollya-reeval)
+(define (run test-id p timeline-port)
   (define-values (expression-table expression-footer)
     (if (and p (or (not test-id) (string->number test-id)))
-        (make-expression-table p test-id timeline-port sollya-reeval)
+        (make-expression-table p test-id timeline-port)
         (values #f #f)))
   (list expression-table expression-footer))
 
@@ -485,7 +427,6 @@
   (define html-port #f)
   (define timeline-port #f)
   (define profile-port #f)
-  (define sollya-reeval #f)
   (define n #f)
   (command-line
    #:once-each
@@ -503,14 +444,13 @@
     "Produce a JSON profile"
     (set! profile-port (open-output-file fn #:mode 'text #:exists 'replace))]
    [("--id") ns "Run a single test" (set! n ns)]
-   [("--sollya-reeval") "Reevaluate Sollya" (set! sollya-reeval #t)]
    #:args ([points "dump-rival"])
    (match-define (list ex-t ex-f)
      (if profile-port
          (profile #:order 'total
                   #:delay 0.001
                   #:render (profile-json-renderer profile-port)
-                  (run n points timeline-port sollya-reeval))
-         (run n points timeline-port sollya-reeval)))
+                  (run n points timeline-port))
+         (run n points timeline-port)))
    (when dir
      (generate-html html-port profile-port ex-t ex-f dir))))

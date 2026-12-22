@@ -5,30 +5,31 @@ import matplotlib.pyplot as plt
 from plot_common import load_timeline, save
 
 
-def speed_plot(outcomes, path):
+def speed_plot(rows, path):
     times = defaultdict(Counter)
-    points = defaultdict(Counter)
-    for elapsed, iteration, precision, status, count in outcomes:
+    baseline = defaultdict(Counter)
+    for tool, iteration, precision, elapsed, reference, _ in rows:
         if iteration >= 1:
-            times[status][precision] += elapsed
-            points[status][precision] += count
+            times[tool][precision] += elapsed
+            baseline[tool][precision] += reference
 
     fig, ax = plt.subplots(figsize=(4, 2.5))
-    keys = sorted(set(times["valid-baseline"]) | set(times["baseline-for-early-exit"]))
+    keys = sorted(set(times["rival"]) | set(times["rival-early-exit"]))
 
-    def plot(tool, reference, style, color, label):
-        xs = sorted(times[tool])
+    def plot(tool, style, color):
+        paired = "rival" if tool == "baseline" else tool
+        xs = sorted(times[paired])
         if not xs:
             return
-        def speed(name, x):
-            return points[name][x] / times[name][x] * 1000 if times[name][x] else float("nan")
-        ratios = [speed(tool, x) / speed(reference, x) for x in xs]
-        ax.plot([keys.index(x) for x in xs], ratios,
-                style, linewidth=2.0, color=color, label=label)
+        # Both timings cover the same points, so their counts cancel.
+        elapsed = baseline[paired] if tool == "baseline" else times[paired]
+        ratios = [baseline[paired][x] / elapsed[x] if elapsed[x] and baseline[paired][x]
+                  else float("nan") for x in xs]
+        ax.plot([keys.index(x) for x in xs], ratios, style, linewidth=2.0, color=color, label=tool)
 
-    plot("valid-rival", "valid-baseline", ".-", "r", "rival")
-    plot("valid-baseline", "valid-baseline", "--", "g", "baseline")
-    plot("valid-rival-early-exit", "baseline-for-early-exit", ".-", "b", "rival-early-exit")
+    plot("rival", ".-", "r")
+    plot("baseline", "--", "g")
+    plot("rival-early-exit", ".-", "b")
     ax.set_ylabel("Ratio")
     ax.set_xlabel("True uniform precision")
     ax.set_xticks(range(len(keys)), [f"$2^{{{i+7}}}$" for i in range(len(keys))])
@@ -36,4 +37,4 @@ def speed_plot(outcomes, path):
 
 
 timeline, path = load_timeline()
-speed_plot(timeline["outcomes"], path)
+speed_plot(timeline["speed"], path)

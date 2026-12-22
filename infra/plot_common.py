@@ -38,7 +38,3 @@ def save(ax, path, name, title):
     fig.tight_layout()
     fig.savefig(path / (name + ".png"))
     plt.close(fig)
-
-
-def macro(name, value):
-    print("\\newcommand{\\" + name + "}{" + str(value) + "}")
