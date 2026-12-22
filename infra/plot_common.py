@@ -33,8 +33,7 @@ def save(ax, path, name, title):
     ax.yaxis.grid(True, linestyle="-", which="major", color="grey", alpha=0.3)
     ax.legend()
     fig = ax.figure
-    if name != "ratio_plot_iter":
-        fig.tight_layout()
+    fig.tight_layout()
     ax.set_title(title)
     fig.tight_layout()
     fig.savefig(path / (name + ".png"))

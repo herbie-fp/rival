@@ -123,7 +123,7 @@
         (set! tuned-bench #t)
         (*num-tuned-benchmarks* (add1 (*num-tuned-benchmarks*))))
 
-      (define (record-profile machine tool status iter executions density-key)
+      (define (record-profile machine tool status iter executions)
         (define valid? (eq? status 'valid))
         (when tuned?
           (define all-key (string->symbol (format "mixsample-~a-all" tool)))
@@ -138,24 +138,33 @@
           (for ([exec (in-vector executions)])
             (timeline-push! timeline 'instr-executed-cnt (list tool (execution-iteration exec) 1)))
           (for ([n (in-range (add1 iter))])
-            (timeline-push! timeline 'instr-executed-cnt (list full n size))))
-        (when (and density-key valid? tuned?)
-          (define h (make-hash))
-          (define max-prec 0)
-          (for ([exec (in-vector executions)])
-            (define name (execution-name exec))
-            (define number (execution-number exec))
-            (define precision (execution-precision exec))
-            (unless (equal? (~a name) "adjust")
-              (define precision* (hash-ref h (list name number) (λ () 0)))
-              (hash-set! h (list name number) (max precision precision*))
-              (set! max-prec (max precision precision* max-prec))))
-          (for ([(_ precision) (in-hash h)])
-            (timeline-push! timeline density-key (~a (exact->inexact (/ precision max-prec)) #:width 5)))))
+            (timeline-push! timeline 'instr-executed-cnt (list full n size)))))
 
-      (record-profile baseline-machine 'baseline baseline-status baseline-iteration baseline-executions #f)
-      (record-profile rival-machine 'rival rival-status rival-iter rival-executions 'density)
-      (record-profile early-machine 'rival-early-exit early-status early-iter early-executions 'density-early-exit)
+      (record-profile baseline-machine 'baseline baseline-status baseline-iteration baseline-executions)
+      (record-profile rival-machine 'rival rival-status rival-iter rival-executions)
+      (record-profile early-machine 'rival-early-exit early-status early-iter early-executions)
+
+      ; Count each executed instruction once per point, at its highest precision.
+      (when (and tuned? (eq? baseline-status 'valid) (eq? rival-status 'valid) (eq? early-status 'valid))
+        (define uniform-bits
+          (for/fold ([bits 0]) ([exec (in-vector baseline-executions)]
+                                #:when (>= (execution-number exec) 0))
+            (max bits (execution-precision exec))))
+        (for ([tool '(baseline rival rival-early-exit)]
+              [executions (list baseline-executions rival-executions early-executions)])
+          (define peaks (make-hasheqv))
+          (for ([exec (in-vector executions)]
+                #:when (>= (execution-number exec) 0))
+            (hash-update! peaks (execution-number exec)
+                          (λ (bits) (max bits (execution-precision exec))) 53))
+          (for ([bits (in-hash-values peaks)])
+            (hash-update! (hash-ref timeline 'density) (list tool bits) add1 0))
+          (unless (hash-empty? peaks)
+            (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool uniform-bits)
+                          (λ (totals)
+                            (cons (+ (car totals) (for/sum ([bits (in-hash-values peaks)]) bits))
+                                  (+ (cdr totals) (hash-count peaks))))
+                          '(0 . 0)))))
 
       ; --------------------------- Sollya execution ------------------------------------------------
       (define-values (sollya-status sollya-exs sollya-apply-time)
@@ -274,11 +283,6 @@
      (match-define (list tool iter cnt) args*)
      (define cnt* (hash-ref instr-cnt-hash (list tool iter) (λ () 0)))
      (hash-set! instr-cnt-hash (list tool iter) (+ cnt cnt*))]
-    [(or 'density 'density-early-exit)
-     (define density-hash (hash-ref timeline key))
-     (define precision args*)
-     (define cnt (hash-ref density-hash precision (λ () 0)))
-     (hash-set! density-hash precision (+ cnt 1))]
     [else (error "Unknown key for timeline!")]))
 
 (define (timeline->jsexpr timeline)
@@ -287,8 +291,9 @@
             (for/list ([(bucket value) (in-hash samples)])
               (match key
                 ['outcomes (list (first value) (second bucket) (third bucket) (first bucket) (second value))]
-                ['instr-executed-cnt (list (~a (first bucket)) (second bucket) value)]
-                [(or 'density 'density-early-exit) (list bucket value)]
+                ['precision-by-uniform
+                 (list (~a (first bucket)) (second bucket) (exact->inexact (/ (car value) (cdr value))))]
+                [(or 'instr-executed-cnt 'density) (list (~a (first bucket)) (second bucket) value)]
                 [_ (cons value bucket)])))))
 
 (define (make-expression-table points test-id timeline-port sollya-reeval)
@@ -304,7 +309,7 @@
   (define total-mismatches 0)
 
   (define timeline
-    (for/hash ([key '(outcomes instr-executed-cnt density density-early-exit
+    (for/hash ([key '(outcomes instr-executed-cnt density precision-by-uniform
                       mixsample-rival-valid mixsample-rival-all
                       mixsample-rival-early-exit-valid mixsample-rival-early-exit-all
                       mixsample-baseline-valid mixsample-baseline-all)])
@@ -457,12 +462,12 @@
     (html-end-table html-port))
 
   (when expression-table
-    (html-add-plot html-port "ratio_plot_iter.png" #:width 400 #:height 250)
     (html-add-plot html-port "ratio_plot_precision_base_norm.png" #:width 400 #:height 250)
     (html-add-plot html-port "point_graph.png" #:width 400 #:height 350)
     (html-add-plot html-port "cnt_per_iters_plot.png" #:width 400 #:height 300)
     (html-add-plot html-port "repeats_plot.png" #:width 400 #:height 300)
-    (html-add-plot html-port "density_plot.png" #:width 400 #:height 300)
+    (html-add-plot html-port "density_cdf_plot.png" #:width 400 #:height 300)
+    (html-add-plot html-port "precision_plot.png" #:width 400 #:height 300)
     (html-add-plot html-port "histogram_valid.png" #:width 650 #:height 275)
     (html-add-plot html-port "histogram_all.png" #:width 650 #:height 200))
 
