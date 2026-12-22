@@ -122,8 +122,11 @@
       (record-profile rival-machine 'rival rival-status rival-iter rival-executions)
       (record-profile early-machine 'rival-early-exit early-status early-iter early-executions)
 
+      (define all-valid?
+        (and (eq? baseline-status 'valid) (eq? rival-status 'valid) (eq? early-status 'valid)))
+
       ; Count each executed instruction once per point, at its highest precision.
-      (when (and tuned? (eq? baseline-status 'valid) (eq? rival-status 'valid) (eq? early-status 'valid))
+      (when (and tuned? all-valid?)
         (for ([tool '(baseline rival rival-early-exit)]
               [executions (list baseline-executions rival-executions early-executions)])
           (define peaks (make-hasheqv))
@@ -139,21 +142,18 @@
                                 (+ (cdr totals) (hash-count peaks))))
                         '(0 . 0))))
 
-      (when (memq rival-status '(valid unsamplable))
-        ; Keep each adaptive strategy paired with baseline on its own valid points.
-        (define (comparable? status)
-          (and (eq? baseline-status 'valid) (eq? status 'valid)))
+      ; Apply the plot's iteration filter jointly before aggregating timings.
+      (when (and all-valid? tuned? (> rival-iter 0) (> early-iter 0))
         (define (record-speed tool iter time)
           (hash-update! (hash-ref timeline 'speed) (list tool iter baseline-iteration)
                         (match-lambda
                           [(list elapsed baseline-elapsed count)
                            (list (+ elapsed time) (+ baseline-elapsed baseline-apply-time) (add1 count))])
                         '(0 0 0)))
-        (define rival-ok? (comparable? rival-status))
-        (define early-ok? (comparable? early-status))
-        (when rival-ok? (record-speed 'rival rival-iter rival-apply-time))
-        (when early-ok? (record-speed 'rival-early-exit early-iter early-time))
+        (record-speed 'rival rival-iter rival-apply-time)
+        (record-speed 'rival-early-exit early-iter early-time))
 
+      (when (memq rival-status '(valid unsamplable))
         ; The point graph shows successes outside the speed comparison.
         (define (record-point tool status result)
           (when (eq? status 'valid)
@@ -161,7 +161,7 @@
             (hash-update! (hash-ref timeline 'points) (list tool category) add1 0)))
         (define (record-exit tool)
           (hash-update! (hash-ref timeline 'points) (list tool 'exit) add1 0))
-        (unless (and rival-ok? early-ok?)
+        (unless all-valid?
           (record-point 'baseline baseline-status baseline-exs)
           (record-point 'rival rival-status rival-exs)
           (record-point 'rival-early-exit early-status early-exs))
