@@ -94,7 +94,8 @@
       (define-values (early-status early-exs early-time early-iter early-executions)
         (evaluate early-machine))
       (define baseline-precision
-        (for/fold ([prec 0]) ([exec (in-vector baseline-executions)])
+        (for/fold ([prec 0]) ([exec (in-vector baseline-executions)]
+                              #:when (>= (execution-number exec) 0))
           (max prec (execution-precision exec))))
       (define tuned? (> baseline-iteration 0))
       (when (and tuned? (not tuned-bench))
@@ -115,7 +116,8 @@
           (define size (rival-profile machine 'instructions))
           (when (positive? iter)
             (hash-update! (hash-ref timeline 'convergence) (list tool iter) add1 0))
-          (for ([exec (in-vector executions)])
+          (for ([exec (in-vector executions)]
+                #:when (>= (execution-number exec) 0))
             (timeline-push! timeline 'instr-executed-cnt (list tool (execution-iteration exec) 1)))
           (for ([n (in-range (add1 iter))])
             (timeline-push! timeline 'instr-executed-cnt (list full n size)))))
@@ -126,10 +128,6 @@
 
       ; Count each executed instruction once per point, at its highest precision.
       (when (and tuned? (eq? baseline-status 'valid) (eq? rival-status 'valid) (eq? early-status 'valid))
-        (define uniform-bits
-          (for/fold ([bits 0]) ([exec (in-vector baseline-executions)]
-                                #:when (>= (execution-number exec) 0))
-            (max bits (execution-precision exec))))
         (for ([tool '(baseline rival rival-early-exit)]
               [executions (list baseline-executions rival-executions early-executions)])
           (define peaks (make-hasheqv))
@@ -139,7 +137,7 @@
                           (λ (bits) (max bits (execution-precision exec))) 53))
           (for ([bits (in-hash-values peaks)])
             (hash-update! (hash-ref timeline 'density) (list tool bits) add1 0))
-          (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool uniform-bits)
+          (hash-update! (hash-ref timeline 'precision-by-uniform) (list tool baseline-precision)
                         (λ (totals)
                           (cons (+ (car totals) (for/sum ([bits (in-hash-values peaks)]) bits))
                                 (+ (cdr totals) (hash-count peaks))))
