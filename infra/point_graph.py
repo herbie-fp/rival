@@ -3,12 +3,12 @@ from collections import Counter
 import matplotlib.pyplot as plt
 import numpy as np
 
-from plot_common import TOOLS, load_timeline
+from plot_common import load_timeline
 
 timeline, path = load_timeline()
 counts = Counter({(tool, category): count for tool, category, count in timeline["points"]})
 
-tools = list(TOOLS)
+tools = ["baseline", "rival-early-exit", "rival"]
 fig, ax = plt.subplots(figsize=(4, 3.5))
 bottom = np.zeros(len(tools))
 for kind, label, color in [("zero", "zero", "tab:blue"), ("nonzero", "non-zero", "tab:orange"),

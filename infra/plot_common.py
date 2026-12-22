@@ -4,7 +4,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-TOOLS = {"baseline": "green", "rival-early-exit": "blue", "rival": "red"}
+TOOLS = {"rival-early-exit": "darkgrey", "baseline": "green", "rival": "red"}
+LINE_COLORS = {**TOOLS, "rival-early-exit": "dimgrey"}
+HATCHES = {"rival-early-exit": "\\", "baseline": "/"}
 
 
 def load_timeline():
@@ -16,22 +18,26 @@ def load_timeline():
         return json.load(f), args.output_path
 
 
-def bars(ax, tool, xs, ys):
-    offset = (list(TOOLS).index(tool) - 1) * 0.25
-    ax.bar([x + offset for x in xs], ys, width=0.20, color=TOOLS[tool], label=tool,
-           hatch="/" if tool == "baseline" else None, alpha=0.7 if tool == "rival" else 1)
+def bars(ax, tool, xs, ys, *, width=0.4, spacing=0.175):
+    offset = (list(TOOLS).index(tool) - 1) * spacing
+    ax.bar([x + offset for x in xs], ys, width=width, color=TOOLS[tool],
+           label=tool, hatch=HATCHES.get(tool))
 
 
-def save(ax, path, name, title):
+def iteration_bars(ax, series):
+    iterations = sorted({i for values in series.values() for i in values})
+    positions = {i: x for x, i in enumerate(iterations, start=1)}
+    for tool, values in series.items():
+        bars(ax, tool, [positions[i] for i in values], list(values.values()))
+    ax.set_xticks(list(positions.values()), [str(i) if i % 2 == 0 else " " for i in iterations])
+    ax.set_xlabel("Iteration")
+
+
+def save(ax, path, name, title, *, title_size=None):
     ax.yaxis.grid(True, linestyle="-", which="major", color="grey", alpha=0.3)
     fig = ax.figure
-    if ax.containers:
-        ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=3, frameon=False,
-                  fontsize=8, columnspacing=1.2, handlelength=1.5)
-        ax.set_title(title, pad=22)
-    else:
-        ax.legend(fontsize=9)
-        ax.set_title(title, fontsize=11)
+    ax.legend()
+    ax.set_title(title, fontsize=title_size or (plt.rcParams["font.size"] if ax.containers else 11))
     fig.tight_layout()
     fig.savefig(path / (name + ".png"))
     plt.close(fig)

@@ -1,5 +1,4 @@
 import matplotlib.pyplot as plt
-from matplotlib.ticker import LogLocator
 import numpy as np
 
 from plot_common import TOOLS, bars, load_timeline, save
@@ -18,13 +17,10 @@ for group in ("valid", "all"):
         operations = [(p, t / 1000) for t, op, p in samples if op != "adjust"]
         times, _ = np.histogram([p for p, _ in operations], bins, weights=[t for _, t in operations])
         tuning = round(tuning, 2)
-        bars(ax, tool, np.arange(len(bins)) + 0.5, [*times, tuning])
+        bars(ax, tool, np.arange(len(bins)) + 0.5, [*times, tuning], width=0.45, spacing=0.2)
     ax.set_xticks([*range(len(bins) - 1), len(bins) - 0.5],
                   [f"$2^{{{i}}}$" for i in range(5, 16)] + ["tuning"])
     ax.margins(x=0.02)
     ax.set_xlabel("Precision (number of bits)")
     ax.set_ylabel("Seconds spent")
-    if group == "all" and any(bar.get_height() > 0 for bar in ax.patches):
-        ax.set_yscale("log")
-        ax.yaxis.set_major_locator(LogLocator(numticks=7))
     save(ax, path, "histogram_" + group, "Histogram for valid points" if group == "valid" else "Histogram for all the points")
