@@ -6,7 +6,7 @@ use crate::{
         machine::{Discretization, Hint, Machine, PathOutcome},
         ops,
     },
-    interval::Ival,
+    interval::{ErrorFlags, Ival},
 };
 
 /// Mark the child registers an instruction depends on
@@ -148,12 +148,39 @@ where
     PathOutcome::execute(true)
 }
 
+/// Choose an operand only when it represents the result throughout the rectangle.
+fn minmax_alias(lhs: &Ival, rhs: &Ival, result: &Ival, is_max: bool) -> Option<u8> {
+    if lhs.error_flags() != ErrorFlags::none() || rhs.error_flags() != ErrorFlags::none() {
+        return None;
+    }
+
+    if lhs.lo() > rhs.hi() {
+        return Some(if is_max { 0 } else { 1 });
+    }
+    if rhs.lo() > lhs.hi() {
+        return Some(if is_max { 1 } else { 0 });
+    }
+
+    // lhs == rhs requires equal singletons. total_cmp distinguishes -0 from +0.
+    let singleton = |v: &Ival| v.lo().total_cmp(v.hi()).is_eq();
+    if singleton(lhs) && singleton(rhs) && lhs.lo() == rhs.lo() {
+        for (pos, operand) in [(0, lhs), (1, rhs)] {
+            if result.lo().total_cmp(operand.lo()).is_eq()
+                && result.hi().total_cmp(operand.hi()).is_eq()
+            {
+                return Some(pos);
+            }
+        }
+    }
+    None
+}
+
 /// Handle min and max operations by aliasing definite comparisons or marking both inputs
 pub fn minmax_path_reduce<D: Discretization, F>(
     machine: &Machine<D>,
     idx: usize,
     mut mark: F,
-    prefer_lhs_when_greater: bool,
+    is_max: bool,
 ) -> PathOutcome
 where
     F: FnMut(usize),
@@ -163,36 +190,18 @@ where
         let lhs_val = &machine.registers[*lhs];
         let rhs_val = &machine.registers[*rhs];
 
-        let mut cmp = Ival::zero(lhs_val.prec());
-        cmp.gt_assign(lhs_val, rhs_val);
-
-        match cmp.known_bool() {
-            Some(true) => {
-                // lhs > rhs.
-                let (alias_idx, child) = if prefer_lhs_when_greater {
-                    (0, *lhs)
-                } else {
-                    (1, *rhs)
-                };
-                mark_inputs(&mut mark, [child]);
-                return PathOutcome::alias(alias_idx);
-            }
-            Some(false) => {
-                // lhs <= rhs.
-                let (alias_idx, child) = if prefer_lhs_when_greater {
-                    (1, *rhs)
-                } else {
-                    (0, *lhs)
-                };
-                mark_inputs(&mut mark, [child]);
-                return PathOutcome::alias(alias_idx);
-            }
-            None => {
-                // Uncertain.
-                mark_inputs(&mut mark, [*lhs, *rhs]);
-                return PathOutcome::execute(false);
-            }
+        if let Some(pos) = minmax_alias(
+            lhs_val,
+            rhs_val,
+            &machine.registers[machine.instruction_register(idx)],
+            is_max,
+        ) {
+            mark(if pos == 0 { *lhs } else { *rhs });
+            return PathOutcome::alias(pos);
         }
+
+        mark_inputs(&mut mark, [*lhs, *rhs]);
+        return PathOutcome::execute(false);
     }
 
     PathOutcome::execute(true)
