@@ -183,10 +183,11 @@ pub(super) fn update_repeats<D: Discretization>(
     hints: &[Hint],
     repeats: &mut [bool],
     vprecs_max: &[u32],
+    first_tuning_pass: bool,
 ) -> bool {
     let mut any_reevaluation = false;
 
-    let old_precisions: &[u32] = if machine.iteration == 1 {
+    let old_precisions: &[u32] = if first_tuning_pass {
         &machine.initial_precisions
     } else {
         &machine.precisions

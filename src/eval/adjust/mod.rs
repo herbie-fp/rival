@@ -78,6 +78,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     } else {
         None
     };
+    let first_tuning_pass = machine.iteration == 1;
 
     let mut vprecs_max = vec![0u32; instruction_count];
     let mut work_repeats = vec![true; instruction_count];
@@ -138,8 +139,15 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         return true;
     }
 
-    // Step 3: Update repeats. If no precision increase, try logspan bumps.
-    if !update_repeats(machine, hints, &mut work_repeats, &vprecs_max) {
+    // Step 3: Update repeats based on new precisions.
+    if !update_repeats(
+        machine,
+        hints,
+        &mut work_repeats,
+        &vprecs_max,
+        first_tuning_pass,
+    ) {
+        // Step 4: If no precision increase, try logspan bumps.
         // Bumps mode adds precision based on interval width (logspan) rather than slack.
         machine.bumps = machine.bumps.saturating_add(1);
         machine.bumps_activated = true;
@@ -157,12 +165,18 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         ) {
             return true;
         }
-        if !update_repeats(machine, hints, &mut work_repeats, &vprecs_max) {
+        if !update_repeats(
+            machine,
+            hints,
+            &mut work_repeats,
+            &vprecs_max,
+            first_tuning_pass,
+        ) {
             work_repeats.fill(true);
         }
     }
 
-    // Step 4: Update machine state.
+    // Step 5: Update machine state.
     machine.repeats.copy_from_slice(&work_repeats);
     machine.precisions.copy_from_slice(&vprecs_max);
 
