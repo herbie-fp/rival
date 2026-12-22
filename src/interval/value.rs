@@ -264,9 +264,14 @@ impl Ival {
     }
 
     pub fn f64_assign(&mut self, value: f64) {
-        self.lo.as_float_mut().assign_round(value, Round::Down);
-        self.hi.as_float_mut().assign_round(value, Round::Up);
-        self.err = ErrorFlags::none();
+        let lo = self.lo_mut().assign_round(value, Round::Down);
+        let hi = self.hi_mut().assign_round(value, Round::Up);
+        self.set_immovable(lo.is_eq(), hi.is_eq());
+        self.err = if value.is_finite() {
+            ErrorFlags::none()
+        } else {
+            ErrorFlags::error()
+        };
     }
 
     pub fn zero(prec: u32) -> Self {
@@ -448,5 +453,24 @@ pub(crate) fn classify(ival: &Ival, strict: bool) -> IvalClass {
         IvalClass::Neg
     } else {
         IvalClass::Mix
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f64_assign_refreshes_flags() {
+        let mut out = Ival::from_lo_hi(Float::new(2), Float::new(3));
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            out.f64_assign(value);
+            assert_eq!(out.error_flags(), ErrorFlags::error());
+        }
+        out.f64_assign(1.25);
+        assert_eq!(out.error_flags(), ErrorFlags::none());
+        assert!(!out.lo_immovable() && out.hi_immovable());
+        out.f64_assign(1.0);
+        assert!(out.lo_immovable() && out.hi_immovable());
     }
 }

@@ -33,22 +33,17 @@ where
         }
         InstructionData::Binary { op, .. } => ops::path_reduce_binary(*op, machine, idx, mark),
         InstructionData::Ternary { op, .. } => ops::path_reduce_ternary(*op, machine, idx, mark),
-        InstructionData::Literal { .. }
+        InstructionData::LoadInput { .. }
+        | InstructionData::Literal { .. }
         | InstructionData::Rational { .. }
         | InstructionData::Constant { .. } => PathOutcome::execute(true),
     }
 }
 
 /// Schedule the instruction that feeds the provided register for execution
-pub(super) fn schedule_child<D: Discretization>(
-    hints: &mut [Hint],
-    machine: &Machine<D>,
-    reg: usize,
-) {
-    if let Some(idx) = machine.register_to_instruction(reg)
-        && !matches!(hints[idx], Hint::KnownBool(_) | Hint::Alias(_))
-    {
-        hints[idx] = Hint::Execute;
+pub(super) fn schedule_child(hints: &mut [Hint], reg: usize) {
+    if !matches!(hints[reg], Hint::KnownBool(_) | Hint::Alias(_)) {
+        hints[reg] = Hint::Execute;
     }
 }
 
@@ -61,7 +56,7 @@ pub fn bool_op_path_reduce<D: Discretization, F>(
 where
     F: FnMut(usize),
 {
-    let out_reg = machine.instruction_register(idx);
+    let out_reg = idx;
     if let Some(value) = machine.registers[out_reg].known_bool() {
         return PathOutcome::known_bool(value);
     }
@@ -84,7 +79,7 @@ pub fn not_op_path_reduce<D: Discretization, F>(
 where
     F: FnMut(usize),
 {
-    let out_reg = machine.instruction_register(idx);
+    let out_reg = idx;
     if let Some(value) = machine.registers[out_reg].known_bool() {
         return PathOutcome::known_bool(value);
     }

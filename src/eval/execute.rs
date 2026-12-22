@@ -1,21 +1,29 @@
 //! Evaluator for individual instructions
 
-use crate::eval::instructions::{Instruction, InstructionData::*};
+use crate::eval::input::Input;
+use crate::eval::instructions::{Instruction, InstructionData, InstructionData::*};
 use crate::eval::ops;
+use crate::eval::run::RivalError;
 use crate::interval::{ErrorFlags, Ival};
 use rug::float::Round;
 use rug::ops::AssignRound;
 
 /// Evaluate an instruction into its output register using the provided precision
-pub fn evaluate_instruction(instruction: &Instruction, registers: &mut [Ival], precision: u32) {
+pub fn evaluate_instruction(
+    instruction: &Instruction,
+    registers: &mut [Ival],
+    precision: u32,
+    inputs: &[Input],
+) -> Result<(), RivalError> {
     let out = instruction.out;
 
     // Split registers so we can mutate out_reg while reading inputs.
     let (before, rest) = registers.split_at_mut(out);
     let (out_reg, after) = rest.split_first_mut().expect("Invalid register index");
-    // Set the register's working precision before evaluating the instruction because all
-    // registers are by default allocated to max precision.
-    out_reg.set_prec(precision);
+    // LoadInput sets its own precision when it writes the input.
+    if !matches!(instruction.data, LoadInput { .. }) {
+        out_reg.set_prec(precision);
+    }
 
     // Helper to access any register despite the split.
     let get_reg = |idx: usize| -> &Ival {
@@ -27,6 +35,14 @@ pub fn evaluate_instruction(instruction: &Instruction, registers: &mut [Ival], p
     };
 
     match &instruction.data {
+        InstructionData::LoadInput { input } => {
+            inputs[input.0]
+                .assign_to_ival(precision, out_reg)
+                .map_err(|source| RivalError::InputParse {
+                    index: input.0,
+                    source,
+                })?;
+        }
         Literal { value } => {
             let val = &value.0;
             out_reg.set_prec(precision.max(val.prec()));
@@ -63,4 +79,5 @@ pub fn evaluate_instruction(instruction: &Instruction, registers: &mut [Ival], p
             arg3,
         } => ops::execute_ternary(*op, out_reg, get_reg(*arg1), get_reg(*arg2), get_reg(*arg3)),
     }
+    Ok(())
 }
