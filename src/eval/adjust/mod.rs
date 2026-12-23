@@ -69,6 +69,45 @@ impl<D: Discretization> Machine<D> {
     }
 }
 
+/// Mark the instructions needed by both regular and bumps tuning.
+fn mark_dependencies<D: Discretization>(
+    machine: &Machine<D>,
+    hints: &[Hint],
+    work_repeats: &mut [bool],
+) {
+    work_repeats.fill(true);
+    // Mark all outputs for reevaluation.
+    for &root in &machine.outputs {
+        work_repeats[root] = false;
+    }
+
+    // Traverse instructions from outputs to inputs to mark necessary reevaluations.
+    for idx in (0..work_repeats.len()).rev() {
+        if work_repeats[idx] {
+            continue;
+        }
+        let reg = &machine.registers[idx];
+        if matches!(hints[idx], Hint::KnownBool(_) | Hint::Skip)
+            || (reg.lo.immovable && reg.hi.immovable)
+        {
+            work_repeats[idx] = true;
+            continue;
+        }
+
+        let mut mark = |reg: usize| {
+            work_repeats[reg] = false;
+        };
+        // Skipped operands may still hold values from a previous evaluation.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = machine.instructions[idx].data.input_at(pos as usize) {
+                mark(child);
+            }
+        } else {
+            path_reduction(machine, idx, &mut mark);
+        }
+    }
+}
+
 /// Compute required precision for each instruction by propagating from outputs to inputs
 fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) -> bool {
     let instruction_count = machine.instructions.len();
@@ -78,9 +117,11 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     } else {
         None
     };
+    let first_tuning_pass = machine.iteration == 1;
 
     let mut vprecs_max = vec![0u32; instruction_count];
-    let mut work_repeats = vec![true; instruction_count];
+    let mut work_repeats = vec![false; instruction_count];
+    mark_dependencies(machine, hints, &mut work_repeats);
 
     // Step 1: Add slack bits to outputs that hit discretization boundaries.
     // Slack grows exponentially with iteration to push intervals away from boundaries.
@@ -88,41 +129,6 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     for (&root, &boundary_issue) in machine.outputs.iter().zip(machine.output_distance.iter()) {
         if boundary_issue {
             vprecs_max[root] = vprecs_max[root].max(slack);
-        }
-    }
-
-    // Step 1b: Check if reevaluation is needed.
-
-    // Mark all outputs for reevaluation.
-    for &root in &machine.outputs {
-        work_repeats[root] = false;
-    }
-
-    // Traverse instructions from outputs to inputs to mark necessary reevaluations.
-    for idx in (0..instruction_count).rev() {
-        if work_repeats[idx] {
-            continue;
-        }
-        let reg = &machine.registers[idx];
-        if reg.lo.immovable && reg.hi.immovable {
-            work_repeats[idx] = true;
-            continue;
-        }
-
-        let mut mark = |reg: usize| {
-            work_repeats[reg] = false;
-        };
-        // Skipped operands may still hold values from a previous evaluation.
-        match hints[idx] {
-            Hint::Execute => {
-                path_reduction(machine, idx, &mut mark);
-            }
-            Hint::Alias(pos) => {
-                if let Some(child) = machine.instructions[idx].data.input_at(pos as usize) {
-                    mark(child);
-                }
-            }
-            Hint::KnownBool(_) | Hint::Skip => work_repeats[idx] = true,
         }
     }
 
@@ -138,16 +144,23 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         return true;
     }
 
-    // Step 3: Update repeats. If no precision increase, try logspan bumps.
-    if !update_repeats(machine, hints, &mut work_repeats, &vprecs_max) {
+    // Step 3: Update repeats based on new precisions.
+    let mut any_reevaluation = update_repeats(
+        machine,
+        hints,
+        &mut work_repeats,
+        &vprecs_max,
+        first_tuning_pass,
+    );
+
+    // Step 4: If no precision increase, try logspan bumps.
+    if !any_reevaluation {
         // Bumps mode adds precision based on interval width (logspan) rather than slack.
         machine.bumps = machine.bumps.saturating_add(1);
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
         vprecs_max.fill(0);
-        for (repeat, hint) in work_repeats.iter_mut().zip(hints) {
-            *repeat = matches!(hint, Hint::Skip | Hint::KnownBool(_));
-        }
+        mark_dependencies(machine, hints, &mut work_repeats);
         if precision_tuning(
             machine,
             hints,
@@ -157,12 +170,19 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         ) {
             return true;
         }
-        if !update_repeats(machine, hints, &mut work_repeats, &vprecs_max) {
+        any_reevaluation = update_repeats(
+            machine,
+            hints,
+            &mut work_repeats,
+            &vprecs_max,
+            first_tuning_pass,
+        );
+        if !any_reevaluation {
             work_repeats.fill(true);
         }
     }
 
-    // Step 4: Update machine state.
+    // Step 5: Update machine state.
     machine.repeats.copy_from_slice(&work_repeats);
     machine.precisions.copy_from_slice(&vprecs_max);
 

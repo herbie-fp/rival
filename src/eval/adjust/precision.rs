@@ -7,7 +7,7 @@ use crate::eval::{
 };
 use itertools::{enumerate, izip};
 
-/// Compute precision targets for instructions based on amplification bounds and hints
+/// Compute precision targets for instructions based on amplification bounds
 pub(super) fn precision_tuning<D: Discretization>(
     machine: &Machine<D>,
     hints: &[Hint],
@@ -23,7 +23,7 @@ pub(super) fn precision_tuning<D: Discretization>(
     );
 
     for idx in (0..machine.instructions.len()).rev() {
-        if repeats[idx] || matches!(hints[idx], Hint::Skip) {
+        if repeats[idx] {
             continue;
         }
 
@@ -45,7 +45,8 @@ pub(super) fn precision_tuning<D: Discretization>(
             return true;
         }
 
-        // An alias is an exact copy. Only the selected operand needs these bits.
+        // An unselected operand may still be active through another output.
+        // Only the copied operand inherits this alias's precision requirements.
         if let Hint::Alias(pos) = hints[idx] {
             if let Some(child) = instruction.data.input_at(pos as usize) {
                 propagate_child(
@@ -183,10 +184,11 @@ pub(super) fn update_repeats<D: Discretization>(
     hints: &[Hint],
     repeats: &mut [bool],
     vprecs_max: &[u32],
+    first_tuning_pass: bool,
 ) -> bool {
     let mut any_reevaluation = false;
 
-    let old_precisions: &[u32] = if machine.iteration == 1 {
+    let old_precisions: &[u32] = if first_tuning_pass {
         &machine.initial_precisions
     } else {
         &machine.precisions

@@ -84,3 +84,36 @@ fn reused_hints_preserve_assertion_failures() {
         Err(rival::RivalError::InvalidInput)
     ));
 }
+
+#[test]
+fn alias_does_not_raise_precision_of_an_independent_output() {
+    let mut exprs = ExpressionBuilder::new(["b", "x", "y"]);
+    let b = exprs.variable("b").unwrap();
+    let x = exprs.variable("x").unwrap();
+    let y = exprs.variable("y").unwrap();
+    let z = exprs.sqrt(y);
+    let root = exprs.if_else(b, x, z);
+    // With 512 slack bits, x needs 572 bits. Passing that slack through z
+    // to y would request 574 bits and hit the precision limit.
+    let mut machine = MachineBuilder::new(Binary64)
+        .max_precision(573)
+        .build(&exprs, &[root, z]);
+    let rect = [
+        InputRange::new(true, true).into(),
+        InputRange::new(1, 2).into(),
+        InputRange::new(0, 1).into(),
+    ];
+    let policy = OutputPolicy::RequireAll;
+    let (_, hints, _) = machine.analyze_with_hints(&rect, None, policy).unwrap();
+    assert!(hints.iter().any(|hint| matches!(hint, Hint::Alias(1))));
+
+    // Just above the midpoint between 1 and the next binary64 value.
+    let point = [
+        Input::from(true),
+        "1.000000000000000111022302462516".into(),
+        "1/3".into(),
+    ];
+    let result = machine.apply(&point, Some(&hints), 5, policy).unwrap();
+    assert_eq!(result[0].lo().to_f64(), 1.0 + f64::EPSILON);
+    assert_eq!(result[1].lo().to_f64(), (1.0_f64 / 3.0).sqrt());
+}
