@@ -69,38 +69,20 @@ impl<D: Discretization> Machine<D> {
     }
 }
 
-/// Compute required precision for each instruction by propagating from outputs to inputs
-fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) -> bool {
-    let instruction_count = machine.instructions.len();
-    let profiling = machine.profiling_enabled;
-    let start_time = if profiling {
-        Some(Instant::now())
-    } else {
-        None
-    };
-    let first_tuning_pass = machine.iteration == 1;
-
-    let mut vprecs_max = vec![0u32; instruction_count];
-    let mut work_repeats = vec![true; instruction_count];
-
-    // Step 1: Add slack bits to outputs that hit discretization boundaries.
-    // Slack grows exponentially with iteration to push intervals away from boundaries.
-    let slack = slack_bits(machine.iteration, machine.slack_unit);
-    for (&root, &boundary_issue) in machine.outputs.iter().zip(machine.output_distance.iter()) {
-        if boundary_issue {
-            vprecs_max[root] = vprecs_max[root].max(slack);
-        }
-    }
-
-    // Step 1b: Check if reevaluation is needed.
-
+/// Mark the instructions needed by both regular and bumps tuning.
+fn mark_dependencies<D: Discretization>(
+    machine: &Machine<D>,
+    hints: &[Hint],
+    work_repeats: &mut [bool],
+) {
+    work_repeats.fill(true);
     // Mark all outputs for reevaluation.
     for &root in &machine.outputs {
         work_repeats[root] = false;
     }
 
     // Traverse instructions from outputs to inputs to mark necessary reevaluations.
-    for idx in (0..instruction_count).rev() {
+    for idx in (0..work_repeats.len()).rev() {
         if work_repeats[idx] {
             continue;
         }
@@ -124,16 +106,35 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
             path_reduction(machine, idx, &mut mark);
         }
     }
+}
+
+/// Compute required precision for each instruction by propagating from outputs to inputs
+fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) -> bool {
+    let instruction_count = machine.instructions.len();
+    let profiling = machine.profiling_enabled;
+    let start_time = if profiling {
+        Some(Instant::now())
+    } else {
+        None
+    };
+    let first_tuning_pass = machine.iteration == 1;
+
+    let mut vprecs_max = vec![0u32; instruction_count];
+    let mut work_repeats = vec![false; instruction_count];
+    mark_dependencies(machine, hints, &mut work_repeats);
+
+    // Step 1: Add slack bits to outputs that hit discretization boundaries.
+    // Slack grows exponentially with iteration to push intervals away from boundaries.
+    let slack = slack_bits(machine.iteration, machine.slack_unit);
+    for (&root, &boundary_issue) in machine.outputs.iter().zip(machine.output_distance.iter()) {
+        if boundary_issue {
+            vprecs_max[root] = vprecs_max[root].max(slack);
+        }
+    }
 
     // Step 2: Precision tuning.
     let mut vprecs_min = vec![0u32; instruction_count];
-    if precision_tuning(
-        machine,
-        hints,
-        &work_repeats,
-        &mut vprecs_max,
-        &mut vprecs_min,
-    ) {
+    if precision_tuning(machine, &work_repeats, &mut vprecs_max, &mut vprecs_min) {
         return true;
     }
 
@@ -153,14 +154,8 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
         vprecs_max.fill(0);
-        work_repeats.fill(false);
-        if precision_tuning(
-            machine,
-            hints,
-            &work_repeats,
-            &mut vprecs_max,
-            &mut vprecs_min,
-        ) {
+        mark_dependencies(machine, hints, &mut work_repeats);
+        if precision_tuning(machine, &work_repeats, &mut vprecs_max, &mut vprecs_min) {
             return true;
         }
         any_reevaluation = update_repeats(
