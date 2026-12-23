@@ -27,11 +27,11 @@ impl<D: Discretization> Machine<D> {
     /// Evaluate the compiled real expressions on an input point
     /// represented as a slice of typed inputs.
     ///
-    /// Input conversion instructions call [`Ival::with_val`] at the precision
-    /// requested by the evaluation strategy, retaining original values for
-    /// refinement. [`Input::from`] accepts strings, booleans, primitive numbers,
-    /// and Rug numeric types. Inputs may change type between calls. All declared
-    /// arguments must be supplied, including unused ones.
+    /// MPFR point inputs are copied at their source precision. Other inputs
+    /// are enclosed at the precision requested by the evaluation strategy,
+    /// retaining original values for refinement. [`Input::from`] accepts strings,
+    /// booleans, primitive numbers, and Rug numeric types. Inputs may change type
+    /// between calls. All declared arguments must be supplied, including unused ones.
     ///
     /// `args` must be the same length as the `vars` passed to
     /// [`MachineBuilder::build`](super::machine::MachineBuilder::build). The output is a vector of output

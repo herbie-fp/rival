@@ -42,7 +42,7 @@ pub(super) fn precision_tuning<D: Discretization>(
 
         // Propagate precision requirements to children based on error amplification.
         match &instruction.data {
-            InstructionData::WithVal { .. }
+            InstructionData::LoadInput { .. }
             | InstructionData::Literal { .. }
             | InstructionData::Rational { .. }
             | InstructionData::Constant { .. } => {}

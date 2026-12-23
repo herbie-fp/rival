@@ -2,12 +2,11 @@
 
 use super::value::{Endpoint, ErrorFlags, Ival, IvalClass, classify};
 use crate::mpfr::{
-    acosh_overflow_threshold, exp_overflow_threshold, exp2_overflow_threshold, inf, mpfr_abs,
-    mpfr_acos, mpfr_acosh, mpfr_asin, mpfr_asinh, mpfr_atan, mpfr_atan2, mpfr_atanh, mpfr_cbrt,
-    mpfr_ceil, mpfr_cmpabs, mpfr_cosh, mpfr_erf, mpfr_erfc, mpfr_exp, mpfr_exp2, mpfr_expm1,
-    mpfr_floor, mpfr_log, mpfr_log1p, mpfr_log2, mpfr_log10, mpfr_max, mpfr_min, mpfr_neg, mpfr_pi,
-    mpfr_rint, mpfr_round, mpfr_sign, mpfr_sinh, mpfr_sqrt, mpfr_tanh, mpfr_trunc,
-    sinh_overflow_threshold, zero,
+    Overflow, inf, mpfr_abs, mpfr_acos, mpfr_acosh, mpfr_asin, mpfr_asinh, mpfr_atan, mpfr_atan2,
+    mpfr_atanh, mpfr_cbrt, mpfr_ceil, mpfr_cmpabs, mpfr_cosh, mpfr_erf, mpfr_erfc, mpfr_exp,
+    mpfr_exp2, mpfr_expm1, mpfr_floor, mpfr_log, mpfr_log1p, mpfr_log2, mpfr_log10, mpfr_max,
+    mpfr_min, mpfr_neg, mpfr_pi, mpfr_rint, mpfr_round, mpfr_sign, mpfr_sinh, mpfr_sqrt, mpfr_tanh,
+    mpfr_trunc, with_overflow_threshold, zero,
 };
 use rug::{Assign, Float, float::Round, ops::NegAssign};
 
@@ -40,12 +39,14 @@ impl Ival {
         self.err = a.err;
     }
 
-    pub(crate) fn overflows_loose_at(&mut self, a: &Ival, lo: Float, hi: Float) {
+    pub(crate) fn overflows_loose_at(&mut self, a: &Ival, func: Overflow) {
         let x_lo = a.lo.as_float();
         let x_hi = a.hi.as_float();
 
-        self.lo.immovable = self.lo.immovable || x_hi <= &lo || (x_lo <= &lo && a.lo.immovable);
-        self.hi.immovable = self.hi.immovable || x_lo >= &hi || (x_hi >= &hi && a.hi.immovable);
+        with_overflow_threshold(func, self.prec(), |lo, hi| {
+            self.lo.immovable = self.lo.immovable || x_hi <= lo || (x_lo <= lo && a.lo.immovable);
+            self.hi.immovable = self.hi.immovable || x_lo >= hi || (x_hi >= hi && a.hi.immovable);
+        });
         self.err = a.err;
     }
 
@@ -143,28 +144,19 @@ impl Ival {
     /// Compute the interval exponential of `a`.
     pub fn exp_assign(&mut self, a: &Ival) {
         self.monotonic_assign(&mpfr_exp, a);
-        let thresh = exp_overflow_threshold(self.prec());
-        let mut neg = thresh.clone();
-        neg.neg_assign();
-        self.overflows_loose_at(a, neg, thresh);
+        self.overflows_loose_at(a, Overflow::Exp);
     }
 
     /// Compute the interval base-2 exponential of `a`.
     pub fn exp2_assign(&mut self, a: &Ival) {
         self.monotonic_assign(&mpfr_exp2, a);
-        let thresh = exp2_overflow_threshold(self.prec());
-        let mut neg = thresh.clone();
-        neg.neg_assign();
-        self.overflows_loose_at(a, neg, thresh);
+        self.overflows_loose_at(a, Overflow::Exp2);
     }
 
     /// Compute the interval `exp(a) - 1`.
     pub fn expm1_assign(&mut self, a: &Ival) {
         self.monotonic_assign(&mpfr_expm1, a);
-        let thresh = exp_overflow_threshold(self.prec());
-        let mut neg = thresh.clone();
-        neg.neg_assign();
-        self.overflows_at(a, neg, thresh);
+        self.overflows_at(a, Overflow::Exp);
     }
 
     /// Compute the interval natural logarithm of `a`.
@@ -287,10 +279,7 @@ impl Ival {
     /// Compute the interval hyperbolic sine of `a`.
     pub fn sinh_assign(&mut self, a: &Ival) {
         self.monotonic_assign(&mpfr_sinh, a);
-        let thresh = sinh_overflow_threshold(self.prec());
-        let mut neg = thresh.clone();
-        neg.neg_assign();
-        self.overflows_at(a, neg, thresh);
+        self.overflows_at(a, Overflow::Sinh);
     }
 
     /// Compute the interval hyperbolic cosine of `a`.
@@ -298,10 +287,7 @@ impl Ival {
         let mut abs_a = Ival::zero(a.prec());
         abs_a.exact_fabs_assign(a);
         self.monotonic_assign(&mpfr_cosh, &abs_a);
-        let thresh = acosh_overflow_threshold(self.prec());
-        let mut neg = thresh.clone();
-        neg.neg_assign();
-        self.overflows_at(&abs_a, neg, thresh);
+        self.overflows_at(&abs_a, Overflow::Cosh);
     }
 
     /// Compute the interval hyperbolic tangent of `a`.
@@ -484,12 +470,14 @@ impl Ival {
         }
     }
 
-    fn overflows_at(&mut self, a: &Ival, lo: Float, hi: Float) {
+    fn overflows_at(&mut self, a: &Ival, func: Overflow) {
         let x_lo = a.lo.as_float();
         let x_hi = a.hi.as_float();
 
-        self.lo.immovable = self.lo.immovable || (x_hi <= &lo && a.lo.immovable);
-        self.hi.immovable = self.hi.immovable || (x_lo >= &hi && a.hi.immovable);
+        with_overflow_threshold(func, self.prec(), |lo, hi| {
+            self.lo.immovable = self.lo.immovable || (x_hi <= lo && a.lo.immovable);
+            self.hi.immovable = self.hi.immovable || (x_lo >= hi && a.hi.immovable);
+        });
     }
 }
 

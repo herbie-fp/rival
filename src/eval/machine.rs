@@ -426,7 +426,7 @@ fn make_initial_repeats(
     let mut initial_repeats = vec![true; instructions.len()];
 
     for (idx, (instr, &prec)) in instructions.iter().zip(initial_precisions).enumerate() {
-        let mut depends = matches!(&instr.data, InstructionData::WithVal { .. });
+        let mut depends = matches!(&instr.data, InstructionData::LoadInput { .. });
         instr.data.for_each_input(|reg| {
             if !initial_repeats[reg] {
                 depends = true;

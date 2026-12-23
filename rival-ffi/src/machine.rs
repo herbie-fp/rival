@@ -3,19 +3,18 @@ use crate::expr::{RivalExpr, RivalExprBuilder};
 use crate::options::RivalMachineOptions;
 use crate::profile::InstructionNames;
 use crate::{
-    DiscTypeCode, OutputPolicyCode, RivalError, c_slice, c_slice_mut, mpfr_srcptr, status,
+    c_slice, c_slice_mut, mpfr_srcptr, status, DiscTypeCode, OutputPolicyCode, RivalError,
 };
 use gmp_mpfr_sys::mpfr;
 use num_enum::TryFromPrimitive;
-use rival::{
-    Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy,
-};
-use rug::{Float, Rational};
-use std::ffi::{CStr, c_char};
+use rival::{Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy};
+use rug::{Assign, Float, Rational};
+use std::ffi::{c_char, CStr};
 
 pub struct RivalMachine {
     pub(crate) machine: Machine<RivalDiscretization>,
     mpfr_outputs: Vec<Float>,
+    input_buffer: Vec<Input>,
     pub(crate) instruction_names: InstructionNames,
     pub(crate) n_vars: usize,
     pub(crate) n_exprs: usize,
@@ -68,9 +67,8 @@ unsafe fn copy_mpfr(value: mpfr_srcptr) -> Result<Float, RivalError> {
     if value.is_null() {
         return Err(RivalError::Misuse);
     }
-    let precision = u32::try_from(unsafe { mpfr::get_prec(value) })
-        .map_err(|_| RivalError::Misuse)?
-        .max(2);
+    let precision =
+        u32::try_from(unsafe { mpfr::get_prec(value) }).map_err(|_| RivalError::Misuse)?;
     let mut float = Float::new(precision);
     unsafe { mpfr::set(float.as_raw_mut(), value, mpfr::rnd_t::RNDN) };
     Ok(float)
@@ -102,29 +100,6 @@ unsafe fn parse_input(input: &RivalInput) -> Result<Input, RivalError> {
             Input::Rational(Rational::from((value.numerator, value.denominator)))
         }
     })
-}
-
-fn write_analysis(
-    failure: &Ival,
-    converged: bool,
-    hints: Vec<Hint>,
-    out_analysis: &mut RivalAnalysis,
-    out_converged: Option<&mut bool>,
-    out_hints: Option<&mut *mut RivalHints>,
-) {
-    *out_analysis = if !failure.lo().is_zero() {
-        RivalAnalysis::Invalid
-    } else if !failure.hi().is_zero() {
-        RivalAnalysis::MaybeInvalid
-    } else {
-        RivalAnalysis::Valid
-    };
-    if let Some(out_converged) = out_converged {
-        *out_converged = converged;
-    }
-    if let Some(out_hints) = out_hints {
-        *out_hints = Box::into_raw(Box::new(RivalHints { hints }));
-    }
 }
 
 #[repr(u32)]
@@ -162,16 +137,18 @@ unsafe fn machine_hints<'a>(
 }
 
 fn write_outputs(machine: &mut RivalMachine, outputs: &[Ival], out: &mut [mpfr_srcptr]) {
-    machine.mpfr_outputs = outputs
-        .iter()
-        .map(|val| {
-            if val.error_flags().total() {
-                Float::with_val(2, rug::float::Special::Nan)
-            } else {
-                val.lo().clone()
-            }
-        })
-        .collect();
+    machine
+        .mpfr_outputs
+        .resize_with(outputs.len(), || Float::new(2));
+    for (slot, val) in machine.mpfr_outputs.iter_mut().zip(outputs) {
+        if val.error_flags().total() {
+            slot.set_prec(2);
+            slot.assign(f64::NAN);
+        } else {
+            slot.set_prec(val.lo().prec());
+            slot.assign(val.lo());
+        }
+    }
     for (slot, value) in out.iter_mut().zip(&machine.mpfr_outputs) {
         *slot = value.as_raw();
     }
@@ -220,6 +197,7 @@ pub unsafe extern "C" fn rival_machine_new(
         let machine = Box::new(RivalMachine {
             machine,
             mpfr_outputs: Vec::new(),
+            input_buffer: Vec::new(),
             instruction_names,
             n_vars,
             n_exprs,
@@ -258,39 +236,6 @@ pub unsafe extern "C" fn rival_machine_expr_count(machine: *const RivalMachine) 
     unsafe { machine.as_ref() }.map_or(0, |machine| machine.n_exprs)
 }
 
-/// Apply MPFR point inputs. Adaptive evaluation stops when refinement cannot progress.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_machine_apply_mpfr_to_mpfr(
-    machine: *mut RivalMachine,
-    args: *const mpfr_srcptr,
-    n_args: usize,
-    hints: *const RivalHints,
-    policy: OutputPolicyCode,
-    out: *mut mpfr_srcptr,
-    n_out: usize,
-) -> RivalError {
-    status(|| {
-        let machine = unsafe { machine.as_mut() }.ok_or(RivalError::Misuse)?;
-        if n_args != machine.n_vars || n_out != machine.n_exprs {
-            return Err(RivalError::Misuse);
-        }
-        let policy = output_policy(policy)?;
-        let hints = unsafe { machine_hints(machine, hints)? };
-        let args = unsafe { c_slice(args, n_args)? };
-        let out = unsafe { c_slice_mut(out, n_out)? };
-
-        let inputs: Vec<Input> = args
-            .iter()
-            .map(|&ptr| unsafe { copy_mpfr(ptr).map(Input::from) })
-            .collect::<Result<_, _>>()?;
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, policy)?;
-        write_outputs(machine, &outputs, out);
-        Ok(())
-    })
-}
-
 /// Apply typed point values. Text inputs are parsed by Rust at each
 /// instruction's working precision.
 #[unsafe(no_mangle)]
@@ -313,44 +258,16 @@ pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs = args
-            .iter()
-            .map(|input| unsafe { parse_input(input) })
-            .collect::<Result<Vec<_>, _>>()?;
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, policy)?;
-        write_outputs(machine, &outputs, out);
-        Ok(())
-    })
-}
-
-/// Apply binary64 inputs and return full-working-precision MPFR endpoints.
-/// Output pointers are borrowed from the machine, as with `rival_machine_apply_any_to_mpfr`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_machine_apply_f64_to_mpfr(
-    machine: *mut RivalMachine,
-    args: *const f64,
-    n_args: usize,
-    hints: *const RivalHints,
-    policy: OutputPolicyCode,
-    out: *mut mpfr_srcptr,
-    n_out: usize,
-) -> RivalError {
-    status(|| {
-        let machine = unsafe { machine.as_mut() }.ok_or(RivalError::Misuse)?;
-        if n_args != machine.n_vars || n_out != machine.n_exprs {
-            return Err(RivalError::Misuse);
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        for input in args {
+            machine.input_buffer.push(unsafe { parse_input(input) }?);
         }
-        let policy = output_policy(policy)?;
-        let hints = unsafe { machine_hints(machine, hints)? };
-        let args = unsafe { c_slice(args, n_args)? };
-        let out = unsafe { c_slice_mut(out, n_out)? };
-
-        let inputs: Vec<Input> = args.iter().copied().map(Input::from).collect();
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, policy)?;
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
+            hints,
+            policy,
+        )?;
         write_outputs(machine, &outputs, out);
         Ok(())
     })
@@ -377,57 +294,17 @@ pub unsafe extern "C" fn rival_machine_apply_f64_to_f64(
         let args = unsafe { c_slice(args, n_args)? };
         let out = unsafe { c_slice_mut(out, n_out)? };
 
-        let inputs: Vec<Input> = args.iter().copied().map(Input::from).collect();
-        let outputs = machine
-            .machine
-            .apply(&inputs, hints, policy)?;
-        write_f64_outputs(&outputs, machine.machine.discretization(), out);
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_machine_analyze_mpfr(
-    machine: *mut RivalMachine,
-    rect: *const mpfr_srcptr,
-    n_args: usize,
-    hints: *const RivalHints,
-    policy: OutputPolicyCode,
-    out_analysis: *mut RivalAnalysis,
-    out_converged: *mut bool,
-    out_hints: *mut *mut RivalHints,
-) -> RivalError {
-    status(|| {
-        let machine = unsafe { machine.as_mut() }.ok_or(RivalError::Misuse)?;
-        let out_analysis = unsafe { out_analysis.as_mut() }.ok_or(RivalError::Misuse)?;
-        let out_converged = unsafe { out_converged.as_mut() };
-        let out_hints = unsafe { out_hints.as_mut() };
-        if n_args != machine.n_vars {
-            return Err(RivalError::Misuse);
-        }
-        let policy = output_policy(policy)?;
-        let hints = unsafe { machine_hints(machine, hints)? };
-        let rect = unsafe { c_slice(rect, 2 * n_args)? };
-
-        let bounds = rect
-            .chunks_exact(2)
-            .map(|pair| {
-                let lo = unsafe { copy_mpfr(pair[0])? };
-                let hi = unsafe { copy_mpfr(pair[1])? };
-                Ok(Input::from(InputRange::new(lo, hi)))
-            })
-            .collect::<Result<Vec<_>, RivalError>>()?;
-        let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
-
-        write_analysis(
-            &failure,
-            converged,
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(args.len());
+        machine
+            .input_buffer
+            .extend(args.iter().copied().map(Input::from));
+        let outputs = machine.machine.apply(
+            &machine.input_buffer,
             hints,
-            out_analysis,
-            out_converged,
-            out_hints,
-        );
+            policy,
+        )?;
+        write_f64_outputs(&outputs, machine.machine.discretization(), out);
         Ok(())
     })
 }
@@ -458,66 +335,31 @@ pub unsafe extern "C" fn rival_machine_analyze(
         let hints = unsafe { machine_hints(machine, hints)? };
         let n_bounds = n_args.checked_mul(2).ok_or(RivalError::Misuse)?;
         let bounds = unsafe { c_slice(bounds, n_bounds)? };
-        let bounds = bounds
-            .chunks_exact(2)
-            .map(|pair| unsafe {
-                Ok(Input::from(InputRange::new(
-                    parse_input(&pair[0])?,
-                    parse_input(&pair[1])?,
-                )))
-            })
-            .collect::<Result<Vec<_>, RivalError>>()?;
-        let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
-        write_analysis(
-            &failure,
-            converged,
-            hints,
-            out_analysis,
-            out_converged,
-            out_hints,
-        );
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_machine_analyze_f64(
-    machine: *mut RivalMachine,
-    bounds: *const f64,
-    n_args: usize,
-    hints: *const RivalHints,
-    policy: OutputPolicyCode,
-    out_analysis: *mut RivalAnalysis,
-    out_converged: *mut bool,
-    out_hints: *mut *mut RivalHints,
-) -> RivalError {
-    status(|| {
-        let machine = unsafe { machine.as_mut() }.ok_or(RivalError::Misuse)?;
-        let out_analysis = unsafe { out_analysis.as_mut() }.ok_or(RivalError::Misuse)?;
-        let out_converged = unsafe { out_converged.as_mut() };
-        let out_hints = unsafe { out_hints.as_mut() };
-        if n_args != machine.n_vars {
-            return Err(RivalError::Misuse);
+        machine.input_buffer.clear();
+        machine.input_buffer.reserve(n_args);
+        for pair in bounds.chunks_exact(2) {
+            machine.input_buffer.push(Input::from(InputRange::new(
+                unsafe { parse_input(&pair[0])? },
+                unsafe { parse_input(&pair[1])? },
+            )));
         }
-        let policy = output_policy(policy)?;
-        let hints = unsafe { machine_hints(machine, hints)? };
-        let n_bounds = n_args.checked_mul(2).ok_or(RivalError::Misuse)?;
-        let bounds = unsafe { c_slice(bounds, n_bounds)? };
-        let bounds: Vec<Input> = bounds
-            .chunks_exact(2)
-            .map(|pair| Input::from(InputRange::new(pair[0], pair[1])))
-            .collect();
         let (failure, hints, converged) =
-            machine.machine.analyze_with_hints(&bounds, hints, policy)?;
-        write_analysis(
-            &failure,
-            converged,
-            hints,
-            out_analysis,
-            out_converged,
-            out_hints,
-        );
+            machine
+                .machine
+                .analyze_with_hints(&machine.input_buffer, hints, policy)?;
+        *out_analysis = if !failure.lo().is_zero() {
+            RivalAnalysis::Invalid
+        } else if !failure.hi().is_zero() {
+            RivalAnalysis::MaybeInvalid
+        } else {
+            RivalAnalysis::Valid
+        };
+        if let Some(out_converged) = out_converged {
+            *out_converged = converged;
+        }
+        if let Some(out_hints) = out_hints {
+            *out_hints = Box::into_raw(Box::new(RivalHints { hints }));
+        }
         Ok(())
     })
 }
