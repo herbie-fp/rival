@@ -105,7 +105,9 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
             continue;
         }
         let reg = &machine.registers[idx];
-        if reg.lo.immovable && reg.hi.immovable {
+        if matches!(hints[idx], Hint::KnownBool(_) | Hint::Skip)
+            || (reg.lo.immovable && reg.hi.immovable)
+        {
             work_repeats[idx] = true;
             continue;
         }
@@ -114,16 +116,12 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
             work_repeats[reg] = false;
         };
         // Skipped operands may still hold values from a previous evaluation.
-        match hints[idx] {
-            Hint::Execute => {
-                path_reduction(machine, idx, &mut mark);
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = machine.instructions[idx].data.input_at(pos as usize) {
+                mark(child);
             }
-            Hint::Alias(pos) => {
-                if let Some(child) = machine.instructions[idx].data.input_at(pos as usize) {
-                    mark(child);
-                }
-            }
-            Hint::KnownBool(_) | Hint::Skip => work_repeats[idx] = true,
+        } else {
+            path_reduction(machine, idx, &mut mark);
         }
     }
 
