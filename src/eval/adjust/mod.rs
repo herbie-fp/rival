@@ -155,9 +155,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
         vprecs_max.fill(0);
-        for (repeat, hint) in work_repeats.iter_mut().zip(hints) {
-            *repeat = matches!(hint, Hint::Skip | Hint::KnownBool(_));
-        }
+        work_repeats.fill(false);
         if precision_tuning(
             machine,
             hints,
