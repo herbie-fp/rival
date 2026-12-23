@@ -10,6 +10,7 @@ use itertools::{enumerate, izip};
 /// Compute precision targets for instructions based on amplification bounds
 pub(super) fn precision_tuning<D: Discretization>(
     machine: &Machine<D>,
+    hints: &[Hint],
     repeats: &[bool],
     vprecs_max: &mut [u32],
     vprecs_min: &mut [u32],
@@ -42,6 +43,22 @@ pub(super) fn precision_tuning<D: Discretization>(
             }
         } else if vprecs_max[idx] == machine.max_precision {
             return true;
+        }
+
+        // An unselected operand may still be active through another output.
+        // Only the copied operand inherits this alias's precision requirements.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instruction.data.input_at(pos as usize) {
+                propagate_child(
+                    child,
+                    AmplBounds::zero(),
+                    parent_upper,
+                    parent_lower,
+                    vprecs_max,
+                    vprecs_min,
+                );
+            }
+            continue;
         }
 
         // Propagate precision requirements to children based on error amplification.

@@ -134,7 +134,13 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
 
     // Step 2: Precision tuning.
     let mut vprecs_min = vec![0u32; instruction_count];
-    if precision_tuning(machine, &work_repeats, &mut vprecs_max, &mut vprecs_min) {
+    if precision_tuning(
+        machine,
+        hints,
+        &work_repeats,
+        &mut vprecs_max,
+        &mut vprecs_min,
+    ) {
         return true;
     }
 
@@ -155,7 +161,13 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         // Reset and recalculate precisions for bumps mode.
         vprecs_max.fill(0);
         mark_dependencies(machine, hints, &mut work_repeats);
-        if precision_tuning(machine, &work_repeats, &mut vprecs_max, &mut vprecs_min) {
+        if precision_tuning(
+            machine,
+            hints,
+            &work_repeats,
+            &mut vprecs_max,
+            &mut vprecs_min,
+        ) {
             return true;
         }
         any_reevaluation = update_repeats(
