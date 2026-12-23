@@ -45,21 +45,6 @@ pub(super) fn precision_tuning<D: Discretization>(
             return true;
         }
 
-        // An alias is an exact copy. Only the selected operand needs these bits.
-        if let Hint::Alias(pos) = hints[idx] {
-            if let Some(child) = instruction.data.input_at(pos as usize) {
-                propagate_child(
-                    child,
-                    AmplBounds::zero(),
-                    parent_upper,
-                    parent_lower,
-                    vprecs_max,
-                    vprecs_min,
-                );
-            }
-            continue;
-        }
-
         // Propagate precision requirements to children based on error amplification.
         match &instruction.data {
             InstructionData::LoadInput { .. }
