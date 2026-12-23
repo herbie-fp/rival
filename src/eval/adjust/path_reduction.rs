@@ -143,33 +143,6 @@ where
     PathOutcome::execute(true)
 }
 
-/// Choose an operand only when it represents the result throughout the rectangle.
-fn minmax_alias(lhs: &Ival, rhs: &Ival, result: &Ival, is_max: bool) -> Option<u8> {
-    if lhs.error_flags() != ErrorFlags::none() || rhs.error_flags() != ErrorFlags::none() {
-        return None;
-    }
-
-    if lhs.lo() > rhs.hi() {
-        return Some(if is_max { 0 } else { 1 });
-    }
-    if rhs.lo() > lhs.hi() {
-        return Some(if is_max { 1 } else { 0 });
-    }
-
-    // lhs == rhs requires equal singletons. total_cmp distinguishes -0 from +0.
-    let singleton = |v: &Ival| v.lo().total_cmp(v.hi()).is_eq();
-    if singleton(lhs) && singleton(rhs) && lhs.lo() == rhs.lo() {
-        for (pos, operand) in [(0, lhs), (1, rhs)] {
-            if result.lo().total_cmp(operand.lo()).is_eq()
-                && result.hi().total_cmp(operand.hi()).is_eq()
-            {
-                return Some(pos);
-            }
-        }
-    }
-    None
-}
-
 /// Handle min and max operations by aliasing definite comparisons or marking both inputs
 pub fn minmax_path_reduce<D: Discretization, F>(
     machine: &Machine<D>,
@@ -180,19 +153,44 @@ pub fn minmax_path_reduce<D: Discretization, F>(
 where
     F: FnMut(usize),
 {
-    let instr = &machine.instructions[idx].data;
-    if let InstructionData::Binary { lhs, rhs, .. } = instr {
-        let lhs_val = &machine.registers[*lhs];
-        let rhs_val = &machine.registers[*rhs];
+    let InstructionData::Binary { lhs, rhs, .. } = &machine.instructions[idx].data else {
+        return PathOutcome::execute(true);
+    };
+    let left = &machine.registers[*lhs];
+    let right = &machine.registers[*rhs];
 
-        if let Some(pos) = minmax_alias(lhs_val, rhs_val, &machine.registers[idx], is_max) {
-            mark(if pos == 0 { *lhs } else { *rhs });
-            return PathOutcome::alias(pos);
+    if left.error_flags() == ErrorFlags::none() && right.error_flags() == ErrorFlags::none() {
+        let singleton = |v: &Ival| v.lo().total_cmp(v.hi()).is_eq();
+        match (left.lo() > right.hi(), right.lo() > left.hi()) {
+            (true, _) => {
+                let (pos, child) = if is_max { (0, *lhs) } else { (1, *rhs) };
+                mark(child);
+                return PathOutcome::alias(pos);
+            }
+            (_, true) => {
+                let (pos, child) = if is_max { (1, *rhs) } else { (0, *lhs) };
+                mark(child);
+                return PathOutcome::alias(pos);
+            }
+            _ if singleton(left) && singleton(right) && left.lo() == right.lo() => {
+                // Equal values can differ in sign at zero. Match the computed result.
+                let result = &machine.registers[idx];
+                for (pos, child, operand) in [(0, *lhs, left), (1, *rhs, right)] {
+                    if result.lo().total_cmp(operand.lo()).is_eq()
+                        && result.hi().total_cmp(operand.hi()).is_eq()
+                    {
+                        mark(child);
+                        return PathOutcome::alias(pos);
+                    }
+                }
+            }
+            _ => {
+                mark_inputs(&mut mark, [*lhs, *rhs]);
+                return PathOutcome::execute(false);
+            }
         }
-
-        mark_inputs(&mut mark, [*lhs, *rhs]);
-        return PathOutcome::execute(false);
     }
 
-    PathOutcome::execute(true)
+    mark_inputs(&mut mark, [*lhs, *rhs]);
+    PathOutcome::execute(false)
 }
