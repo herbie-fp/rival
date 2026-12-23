@@ -185,10 +185,7 @@ where
                         }
                     }
                 }
-                _ => {
-                    mark_inputs(&mut mark, [*lhs, *rhs]);
-                    return PathOutcome::execute(false);
-                }
+                _ => {}
             }
         }
 
@@ -196,5 +193,5 @@ where
         return PathOutcome::execute(false);
     }
 
-    PathOutcome::execute(true)
+    unreachable!("minmax_path_reduce requires a binary instruction")
 }
