@@ -23,7 +23,7 @@ pub(super) fn precision_tuning<D: Discretization>(
     );
 
     for idx in (0..machine.instructions.len()).rev() {
-        if repeats[idx] || matches!(hints[idx], Hint::Skip) {
+        if repeats[idx] || matches!(hints[idx], Hint::Skip | Hint::KnownBool(_)) {
             continue;
         }
 
@@ -183,6 +183,10 @@ pub(super) fn update_repeats<D: Discretization>(
         vprecs_max,
         &machine.initial_repeats
     )) {
+        if matches!(hints[idx], Hint::Skip | Hint::KnownBool(_)) {
+            repeats[idx] = true;
+            continue;
+        }
         if repeats[idx] {
             continue;
         }
