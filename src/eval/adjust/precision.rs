@@ -7,10 +7,9 @@ use crate::eval::{
 };
 use itertools::{enumerate, izip};
 
-/// Compute precision targets for instructions based on amplification bounds and hints
+/// Compute precision targets for instructions based on amplification bounds
 pub(super) fn precision_tuning<D: Discretization>(
     machine: &Machine<D>,
-    hints: &[Hint],
     repeats: &[bool],
     vprecs_max: &mut [u32],
     vprecs_min: &mut [u32],
@@ -23,7 +22,7 @@ pub(super) fn precision_tuning<D: Discretization>(
     );
 
     for idx in (0..machine.instructions.len()).rev() {
-        if repeats[idx] || matches!(hints[idx], Hint::Skip | Hint::KnownBool(_)) {
+        if repeats[idx] {
             continue;
         }
 
@@ -183,10 +182,6 @@ pub(super) fn update_repeats<D: Discretization>(
         vprecs_max,
         &machine.initial_repeats
     )) {
-        if matches!(hints[idx], Hint::Skip | Hint::KnownBool(_)) {
-            repeats[idx] = true;
-            continue;
-        }
         if repeats[idx] {
             continue;
         }
