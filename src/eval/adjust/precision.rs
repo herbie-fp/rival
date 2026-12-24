@@ -7,7 +7,7 @@ use crate::eval::{
 };
 use itertools::{enumerate, izip};
 
-/// Compute precision targets for instructions based on amplification bounds and hints
+/// Compute precision targets for instructions based on amplification bounds
 pub(super) fn precision_tuning<D: Discretization>(
     machine: &Machine<D>,
     hints: &[Hint],
@@ -23,7 +23,7 @@ pub(super) fn precision_tuning<D: Discretization>(
     );
 
     for idx in (0..machine.instructions.len()).rev() {
-        if repeats[idx] || matches!(hints[idx], Hint::Skip) {
+        if repeats[idx] {
             continue;
         }
 
@@ -43,6 +43,22 @@ pub(super) fn precision_tuning<D: Discretization>(
             }
         } else if vprecs_max[idx] == machine.max_precision {
             return true;
+        }
+
+        // An unselected operand may still be active through another output.
+        // Only the copied operand inherits this alias's precision requirements.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instruction.data.input_at(pos as usize) {
+                propagate_child(
+                    child,
+                    AmplBounds::zero(),
+                    parent_upper,
+                    parent_lower,
+                    vprecs_max,
+                    vprecs_min,
+                );
+            }
+            continue;
         }
 
         // Propagate precision requirements to children based on error amplification.
@@ -165,6 +181,7 @@ fn propagate_child(
 /// Mark instructions that can skip reevaluation and report whether any work remains
 pub(super) fn update_repeats<D: Discretization>(
     machine: &mut Machine<D>,
+    hints: &[Hint],
     repeats: &mut [bool],
     vprecs_max: &[u32],
     first_tuning_pass: bool,
@@ -183,6 +200,14 @@ pub(super) fn update_repeats<D: Discretization>(
         &machine.initial_repeats
     )) {
         if repeats[idx] {
+            continue;
+        }
+
+        // The copied value changes exactly when its source is reevaluated.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instr.data.input_at(pos as usize) {
+                repeats[idx] = repeats[child];
+            }
             continue;
         }
 
