@@ -70,12 +70,12 @@ impl<D: Discretization> Machine<D> {
 }
 
 /// Mark the instructions needed by both regular and bumps tuning.
+/// The caller must initialize all entries to true.
 fn mark_dependencies<D: Discretization>(
     machine: &Machine<D>,
     hints: &[Hint],
     work_repeats: &mut [bool],
 ) {
-    work_repeats.fill(true);
     // Mark all outputs for reevaluation.
     for &root in &machine.outputs {
         work_repeats[root] = false;
@@ -120,7 +120,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     let first_tuning_pass = machine.iteration == 1;
 
     let mut vprecs_max = vec![0u32; instruction_count];
-    let mut work_repeats = vec![false; instruction_count];
+    let mut work_repeats = vec![true; instruction_count];
     mark_dependencies(machine, hints, &mut work_repeats);
 
     // Step 1: Add slack bits to outputs that hit discretization boundaries.
@@ -160,6 +160,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
         vprecs_max.fill(0);
+        work_repeats.fill(true);
         mark_dependencies(machine, hints, &mut work_repeats);
         if precision_tuning(
             machine,
