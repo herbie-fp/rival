@@ -93,29 +93,6 @@ where
     }
 }
 
-/// Handle assert operations by aliasing known inputs or scheduling reevaluation
-pub fn assert_op_path_reduce<D: Discretization, F>(
-    machine: &Machine<D>,
-    idx: usize,
-    mut mark: F,
-) -> PathOutcome
-where
-    F: FnMut(usize),
-{
-    let instr = &machine.instructions[idx].data;
-
-    if let InstructionData::Unary { arg, .. } = instr {
-        if let Some(value) = machine.registers[*arg].known_bool() {
-            return PathOutcome::known_bool(value);
-        }
-        mark_inputs(&mut mark, [*arg]);
-        return PathOutcome::execute(false);
-    }
-
-    // Non-unary assert: treat as already converged execute.
-    PathOutcome::execute(true)
-}
-
 /// Handle conditional operations by aliasing known branches or marking all inputs
 pub fn if_op_path_reduce<D: Discretization, F>(
     machine: &Machine<D>,
