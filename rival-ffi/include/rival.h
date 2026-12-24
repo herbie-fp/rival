@@ -307,9 +307,6 @@ RivalError rival_machine_apply_any_to_mpfr(RivalMachine *machine,
                                            mpfr_srcptr *out,
                                            size_t n_out);
 
-/**
- * Apply binary64 point inputs.
- */
 RivalError rival_machine_apply_f64_to_f64(RivalMachine *machine,
                                           const double *args,
                                           size_t n_args,

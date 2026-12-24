@@ -273,7 +273,6 @@ pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
     })
 }
 
-/// Apply binary64 point inputs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rival_machine_apply_f64_to_f64(
     machine: *mut RivalMachine,
