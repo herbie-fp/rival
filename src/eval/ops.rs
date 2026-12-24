@@ -309,7 +309,6 @@ def_ops! {
         Assert: {
             method: assert_assign,
             bounds: |_, _, _| AmplBounds::zero(),
-            path_reduce: path_reduction::assert_op_path_reduce,
         },
     },
 

@@ -65,6 +65,27 @@ fn reused_alias_refines_the_selected_branch() {
 }
 
 #[test]
+fn reused_hints_preserve_assertion_failures() {
+    let mut exprs = ExpressionBuilder::new(["b"]);
+    let b = exprs.variable("b").unwrap();
+    let root = exprs.assert(b);
+    let mut machine = MachineBuilder::new(Binary64).build(&exprs, &[root]);
+    let policy = OutputPolicy::RequireAll;
+    let rect = [InputRange::new(false, false).into()];
+
+    let (status, hints, _) = machine.analyze_with_hints(&rect, None, policy).unwrap();
+    assert_eq!(status.lo(), &1);
+    let (reused, _, _) = machine
+        .analyze_with_hints(&rect, Some(&hints), policy)
+        .unwrap();
+    assert_eq!(reused.lo(), &1);
+    assert!(matches!(
+        machine.apply(&[false.into()], Some(&hints), 5, policy),
+        Err(rival::RivalError::InvalidInput)
+    ));
+}
+
+#[test]
 fn alias_does_not_raise_precision_of_an_independent_output() {
     let mut exprs = ExpressionBuilder::new(["b", "x", "y"]);
     let b = exprs.variable("b").unwrap();
