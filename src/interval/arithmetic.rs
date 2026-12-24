@@ -133,8 +133,8 @@ impl Ival {
 
     /// Compute the interval Euclidean distance `hypot(x, y) = sqrt(x^2 + y^2)`.
     pub fn hypot_assign(&mut self, x: &Ival, y: &Ival) {
-        let mut abs_x = Ival::zero(self.prec());
-        let mut abs_y = Ival::zero(self.prec());
+        let mut abs_x = Ival::zero(x.prec());
+        let mut abs_y = Ival::zero(y.prec());
         abs_x.pre_fabs_assign(x);
         abs_y.pre_fabs_assign(y);
 
