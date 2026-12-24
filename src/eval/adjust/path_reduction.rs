@@ -6,7 +6,7 @@ use crate::{
         machine::{Discretization, Hint, Machine, PathOutcome},
         ops,
     },
-    interval::Ival,
+    interval::{ErrorFlags, Ival},
 };
 
 /// Mark the child registers an instruction depends on
@@ -125,7 +125,7 @@ pub fn minmax_path_reduce<D: Discretization, F>(
     machine: &Machine<D>,
     idx: usize,
     mut mark: F,
-    prefer_lhs_when_greater: bool,
+    is_max: bool,
 ) -> PathOutcome
 where
     F: FnMut(usize),
@@ -135,37 +135,40 @@ where
         let lhs_val = &machine.registers[*lhs];
         let rhs_val = &machine.registers[*rhs];
 
-        let mut cmp = Ival::zero(lhs_val.prec());
-        cmp.gt_assign(lhs_val, rhs_val);
-
-        match cmp.known_bool() {
-            Some(true) => {
-                // lhs > rhs.
-                let (alias_idx, child) = if prefer_lhs_when_greater {
-                    (0, *lhs)
-                } else {
-                    (1, *rhs)
-                };
-                mark_inputs(&mut mark, [child]);
-                return PathOutcome::alias(alias_idx);
-            }
-            Some(false) => {
-                // lhs <= rhs.
-                let (alias_idx, child) = if prefer_lhs_when_greater {
-                    (1, *rhs)
-                } else {
-                    (0, *lhs)
-                };
-                mark_inputs(&mut mark, [child]);
-                return PathOutcome::alias(alias_idx);
-            }
-            None => {
-                // Uncertain.
-                mark_inputs(&mut mark, [*lhs, *rhs]);
-                return PathOutcome::execute(false);
+        if lhs_val.error_flags() == ErrorFlags::none()
+            && rhs_val.error_flags() == ErrorFlags::none()
+        {
+            let singleton = |v: &Ival| v.lo().total_cmp(v.hi()).is_eq();
+            match (lhs_val.lo() > rhs_val.hi(), rhs_val.lo() > lhs_val.hi()) {
+                (true, _) => {
+                    let (pos, child) = if is_max { (0, *lhs) } else { (1, *rhs) };
+                    mark(child);
+                    return PathOutcome::alias(pos);
+                }
+                (_, true) => {
+                    let (pos, child) = if is_max { (1, *rhs) } else { (0, *lhs) };
+                    mark(child);
+                    return PathOutcome::alias(pos);
+                }
+                _ if singleton(lhs_val) && singleton(rhs_val) && lhs_val.lo() == rhs_val.lo() => {
+                    // Equal values can differ in sign at zero. Match the computed result.
+                    let result = &machine.registers[idx];
+                    for (pos, child, operand) in [(0, *lhs, lhs_val), (1, *rhs, rhs_val)] {
+                        if result.lo().total_cmp(operand.lo()).is_eq()
+                            && result.hi().total_cmp(operand.hi()).is_eq()
+                        {
+                            mark(child);
+                            return PathOutcome::alias(pos);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
+
+        mark_inputs(&mut mark, [*lhs, *rhs]);
+        return PathOutcome::execute(false);
     }
 
-    PathOutcome::execute(true)
+    unreachable!("minmax_path_reduce requires a binary instruction")
 }
