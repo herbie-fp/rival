@@ -3,7 +3,7 @@ import math
 import operator
 import unittest
 from dataclasses import FrozenInstanceError
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from unittest.mock import patch
 
@@ -259,6 +259,52 @@ class ExpressionTest(unittest.TestCase):
             second.add(other_x + constant, dtype=r.float64)
             self.assertEqual(first.apply(2), second.apply(2, True))
 
+    def test_text_literals_ignore_decimal_context(self):
+        with localcontext() as ctx, r.machine() as machine:
+            ctx.traps[InvalidOperation] = False
+            ctx.clear_flags()
+            for text in ("1/3", " .125E+1 ", "-12.50e-2", "+2", "1/-2"):
+                machine.add(r.real_lit(text), dtype=r.float64)
+            for text in ("bad", "1/0", "1/2/3", "1e", "1..2", "1 2", "1/2 3"):
+                with self.assertRaises(ValueError):
+                    r.real_lit(text)
+            self.assertFalse(ctx.flags[InvalidOperation])
+            self.assertEqual(machine.apply(), (1/3, 1.25, -0.125, 2., -0.5))
+
+    def test_decimal_digit_separators(self):
+        for text in ("_1", "1_", "1__2", "+_1", "1_.0", "1._0", "1_e2",
+                     "1e_2", "1e+_2", "1_e_+_2", "_N_a_N_", "I_nf"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                r.real_lit(text)
+        with r.machine() as machine:
+            machine.add(r.real_lit(" -1_2.5_0e+0_1 "), dtype=r.float64)
+            self.assertEqual(machine.apply(), -125.0)
+
+    def test_nan_literals(self):
+        for value in ("NaN", "+nan", "-NAN", Decimal("NaN"), math.nan):
+            self.assertIs(r.real_lit(value), r.NAN)
+        for value in ("NaN0", "NaN123", "nan1_2", "-NaN٥", "sNaN",
+                      Decimal("NaN123"), Decimal("sNaN")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                r.real_lit(value)
+
+    def test_signed_fraction_zero(self):
+        for text, expected in (("0/1", 0.), ("-0/1", -0.), ("+0 / -3", -0.),
+                               ("-0/-1", 0.), (" -0_0 / +2 ", -0.)):
+            with self.subTest(text=text), r.machine() as machine:
+                machine.add(r.real_lit(text), dtype=r.float64)
+                self.assertEqual(machine.apply().hex(), expected.hex())
+        with self.assertRaises(ValueError):
+            r.real_lit("-0/0")
+
+    def test_negative_zero_literals(self):
+        with r.machine() as machine:
+            for value in (-0.0, "-0", "-0.0", Decimal("-0.00")):
+                machine.add(r.real_lit(value), dtype=r.float64)
+            for result in machine.apply():
+                self.assertEqual(result, 0.)
+                self.assertEqual(math.copysign(1., result), -1.)
+
     def test_exact_literals(self):
         with r.machine() as machine:
             machine.add(r.real_lit("0.1") * r.real_lit(10) - r.real_lit(1), dtype=r.float64)
@@ -275,7 +321,7 @@ class ExpressionTest(unittest.TestCase):
         for value in (True, None, object(), 1j):
             with self.assertRaises(TypeError):
                 r.real_lit(value)
-        for value in ("", "bad", "1/0", "1\0bad"):
+        for value in ("", "1\0bad"):
             with self.assertRaises(ValueError):
                 r.real_lit(value)
         for value in (1, 0, "True", None):

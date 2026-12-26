@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Context, Decimal, InvalidOperation
 from fractions import Fraction
 
 
@@ -71,22 +73,9 @@ def real_lit(value):
         raise TypeError("real_lit() expects int, float, str, Fraction, or Decimal, not bool")
     if isinstance(value, str):
         value = value.strip()
-        if not value or "\0" in value:
+        # Decimal silently strips underscores even when they split a sign or exponent.
+        if not value or "\0" in value or re.search(r"(?<!\d)_|_(?!\d)", value):
             raise ValueError("Invalid real literal")
-    # Keep nonfinite values explicit; all finite values are stored exactly.
-    if isinstance(value, (str, float, Decimal)):
-        try:
-            decimal = Decimal(value) if not isinstance(value, float) else Decimal.from_float(value)
-        except ArithmeticError:
-            decimal = None  # Fraction strings, e.g. "1/3".
-        if decimal is not None and not decimal.is_finite():
-            if decimal.is_nan():
-                return NAN
-            return -INF if decimal.is_signed() else INF
-    try:
-        exact = Fraction(value)
-    except (ValueError, ZeroDivisionError, OverflowError) as exc:
-        raise ValueError(f"Invalid real literal: {value!r}") from exc
     # Preserve supplied text for readable diagnostics, including scientific notation.
     if isinstance(value, int):
         display = str(Decimal(value))
@@ -94,7 +83,32 @@ def real_lit(value):
         display = f"{Decimal(value.numerator)}/{Decimal(value.denominator)}"
     else:
         display = str(value)
-    return Expression("literal", "real", _args=(exact,), _value=display)
+    if isinstance(value, str):
+        try:
+            if "/" in value:
+                numerator, denominator = value.split("/", 1)
+                divisor = int(denominator)
+                value = Fraction(int(numerator), divisor)
+                # Fraction validates the divisor but discards the sign of zero.
+                if not value and numerator.startswith("-") != (divisor < 0):
+                    value = -0.0
+            else:
+                value = Decimal(value, context=Context(traps=[InvalidOperation]))
+        except (InvalidOperation, ValueError, ZeroDivisionError) as exc:
+            raise ValueError(f"Invalid real literal: {display!r}") from exc
+
+    if isinstance(value, float) and not math.isfinite(value):
+        value = Decimal.from_float(value)
+    if isinstance(value, Decimal):
+        if value.is_nan():
+            # Check the spelling because Decimal normalizes "NaN0" to "NaN".
+            if display.lstrip("+-").lower() != "nan":
+                raise ValueError(f"Invalid real literal: {display!r}")
+            return NAN
+        if value.is_infinite():
+            return -INF if value.is_signed() else INF
+        value = float(value) if value.is_zero() else Fraction(value)
+    return Expression("literal", "real", _args=(value,), _value=display)
 
 
 def bool_lit(value):

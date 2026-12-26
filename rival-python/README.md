@@ -84,6 +84,13 @@ Integers, fractions, decimals, and decimal/scientific or fraction strings retain
 their exact values. Floats retain their already-rounded binary values:
 `r.real_lit("0.1")` is exactly one tenth, while `r.real_lit(0.1)` is not.
 `r.real_lit("1e400")` is finite; Python's `1e400` is already infinity.
+`real_lit()` parses integer fractions and decimal strings in Python and raises
+`ValueError` immediately for invalid numerals. Underscores are allowed only
+between digits, as in `"1_000.25"`. Decimal and fraction strings preserve
+signed zero. Both `"-0/1"` and `"0/-1"` give `-0.0`, while `"-0/-1"` gives
+`+0.0`. NaN strings accept an optional sign and any capitalization of `NaN`.
+Payloads and signaling NaNs raise `ValueError`.
+
 `bool_lit` accepts only `True` or `False`, not integers.
 The constants `r.PI`, `r.E`, `r.INF`, and `r.NAN` are expressions.
 

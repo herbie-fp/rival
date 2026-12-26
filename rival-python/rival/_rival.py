@@ -298,13 +298,15 @@ def _lower(node: Expression, builder: int, memo: dict) -> int:
         return memo[key]
     kind = node._kind
     if kind == "literal":
-        if node.type == "bool":
-            handle = _expr_f64(builder, float(node._value))
+        value = node._value if node.type == "bool" else node._args[0]
+        if isinstance(value, (bool, float)):
+            handle = _expr_f64(builder, float(value))
+        elif isinstance(value, int):
+            handle = _expr_bigint(builder, node._value.encode())
         else:
-            exact = node._args[0]
             handle = _expr_bigrational(
-                builder, str(Decimal(exact.numerator)).encode(),
-                str(Decimal(exact.denominator)).encode())
+                builder, str(Decimal(value.numerator)).encode(),
+                str(Decimal(value.denominator)).encode())
     elif kind == "var":
         handle = _expr_var(builder, node._value.encode())
     elif kind == "constant":
