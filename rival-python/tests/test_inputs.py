@@ -5,7 +5,6 @@ from fractions import Fraction
 import unittest
 
 import rival as r
-from rival import RivalError
 from rival import _rival as binding
 
 
@@ -60,16 +59,55 @@ class InputsTest(unittest.TestCase):
             for text, expected in [("1.25", 1.25), ("1e-3", .001), ("1/3", 1/3)]:
                 self.assertEqual(m.apply(text), expected)
             for text in ("bad", "1/0", "☃"):
-                with self.assertRaises(RivalError):
+                with self.assertRaises(r.MisuseError):
                     m.apply(text)
             with self.assertRaises(ValueError):
                 m.apply("1\0garbage")
             for value in (object(), 1j, Decimal("1"), None):
                 with self.assertRaisesRegex(TypeError, "'x'"):
                     m.apply(value)
-        # Pass spelling through; native parser, rather than Python, interprets it.
+        # The low-level encoder preserves raw text.
         encoded, owner = binding._encode_input("true")
         self.assertEqual(encoded.value.text, b"true")
+
+    def test_shared_numeric_parser(self):
+        for value in ("-0/1", "0/-2", "-0/-1", " -0.0 ", "1_2.5e-0_1",
+                      "+.25", "5.", " 1 / -3 ", "0.1", "-0",
+                      "9" * 5000 + "/" + "9" * 5000, "1e1000001", "-1e-1000001"):
+            with self.subTest(value=value), r.machine() as m:
+                x = m.real_var("x")
+                for mode in r.Rounding:
+                    m.add(x, dtype=r.float64(rnd=mode))
+                    m.add(r.real_lit(value), dtype=r.float64(rnd=mode))
+                results = m.apply(value)
+                for runtime, literal in zip(results[::2], results[1::2]):
+                    self.assertEqual(runtime.hex(), literal.hex())
+
+    def test_unused_numeric_text_is_not_parsed(self):
+        with r.machine() as m:
+            x, y = m.real_vars("x", "y")
+            m.add(x, dtype=r.float64)
+            self.assertEqual(m.apply(1, "1/0"), 1.)
+            m.add(y, dtype=r.float64)
+            with self.assertRaises(r.MisuseError):
+                m.apply(1, "1/0")
+
+    def test_invalid_numeric_text(self):
+        with r.machine() as m:
+            x = m.real_var("x")
+            m.add(x, dtype=r.float64)
+            for value in ("", "bad", "1/0", "-0/0", "1 2", "1 2/3", "1@3", "1e 2",
+                          "_1", "1_", "1__2", "+_1", "1_.0", "1._0", "1_e2",
+                          "1e_2", "1e+_2", "1_e_+_2", "_N_a_N_", "I_nf",
+                          "NaN0", "NaN123", "nan1_2", "-NaN٥", "sNaN", "nan(123)",
+                          "١٢.٣"):
+                with self.subTest(value=value):
+                    expr = r.real_lit(value)
+                    with self.assertRaises(ValueError):
+                        m.add(expr, dtype=r.float64)
+                    with self.assertRaises(r.MisuseError):
+                        m.apply(value)
+            self.assertEqual(m.apply("1/3"), 1/3)
 
     def test_boolean_validation(self):
         with r.machine() as m:
@@ -89,8 +127,11 @@ class InputsTest(unittest.TestCase):
         with r.machine() as m:
             x = m.real_var("x")
             m.add(x + r.real_lit(1), dtype=r.float64)
-            with self.assertRaises(TypeError):
-                m.apply(True)
+            for value in (True, False, "true", "false", " True ", " FALSE "):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "'x'"):
+                    m.apply(value)
+            self.assertEqual(m.apply(0), 1.)
+            self.assertEqual(m.apply(1), 2.)
         with self.assertRaises(TypeError):
             ~x
 

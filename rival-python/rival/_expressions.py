@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
-from decimal import Context, Decimal, InvalidOperation
+from decimal import Decimal
 from fractions import Fraction
+
+
+def _integer_text(value: int) -> str:
+    # Decimal formats huge integers without Python's int-to-string digit limit.
+    return str(Decimal(value))
+
+
+def _fraction_text(value: Fraction) -> str:
+    return f"{_integer_text(value.numerator)}/{_integer_text(value.denominator)}"
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -24,6 +32,11 @@ class Expression:
                         "and condition.ite(then, otherwise), and split chained comparisons")
 
     def __repr__(self):
+        if self._kind == "literal" and self.type == "real":
+            if isinstance(self._value, int):
+                return _integer_text(self._value)
+            if isinstance(self._value, Fraction):
+                return _fraction_text(self._value)
         if self._kind in ("var", "literal", "constant"):
             return str(self._value)
         if self._kind == "ite":
@@ -48,6 +61,7 @@ class Expression:
             raise TypeError("Symbolic round() does not support ndigits")
         return round(self)
 
+
 def _require(value, expected=None):
     if not isinstance(value, Expression):
         raise TypeError("Expected a Rival expression; wrap Python values in real_lit() or bool_lit()")
@@ -69,46 +83,15 @@ def _node(kind, result_type, args):
 
 def real_lit(value):
     """Construct an exact real literal. Floats retain their existing binary value."""
-    if isinstance(value, bool) or not isinstance(value, (int, float, str, Fraction, Decimal)):
-        raise TypeError("real_lit() expects int, float, str, Fraction, or Decimal, not bool")
-    if isinstance(value, str):
-        value = value.strip()
-        # Decimal silently strips underscores even when they split a sign or exponent.
-        if not value or "\0" in value or re.search(r"(?<!\d)_|_(?!\d)", value):
-            raise ValueError("Invalid real literal")
-    # Preserve supplied text for readable diagnostics, including scientific notation.
-    if isinstance(value, int):
-        display = str(Decimal(value))
-    elif isinstance(value, Fraction):
-        display = f"{Decimal(value.numerator)}/{Decimal(value.denominator)}"
-    else:
-        display = str(value)
-    if isinstance(value, str):
-        try:
-            if "/" in value:
-                numerator, denominator = value.split("/", 1)
-                divisor = int(denominator)
-                value = Fraction(int(numerator), divisor)
-                # Fraction validates the divisor but discards the sign of zero.
-                if not value and numerator.startswith("-") != (divisor < 0):
-                    value = -0.0
-            else:
-                value = Decimal(value, context=Context(traps=[InvalidOperation]))
-        except (InvalidOperation, ValueError, ZeroDivisionError) as exc:
-            raise ValueError(f"Invalid real literal: {display!r}") from exc
-
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Fraction)):
+        raise TypeError("real_lit() expects int, float, str, or Fraction, not bool")
+    if isinstance(value, str) and "\0" in value:
+        raise ValueError("Literal contains an embedded NUL character")
     if isinstance(value, float) and not math.isfinite(value):
-        value = Decimal.from_float(value)
-    if isinstance(value, Decimal):
-        if value.is_nan():
-            # Check the spelling because Decimal normalizes "NaN0" to "NaN".
-            if display.lstrip("+-").lower() != "nan":
-                raise ValueError(f"Invalid real literal: {display!r}")
+        if math.isnan(value):
             return NAN
-        if value.is_infinite():
-            return -INF if value.is_signed() else INF
-        value = float(value) if value.is_zero() else Fraction(value)
-    return Expression("literal", "real", _args=(value,), _value=display)
+        return -INF if value < 0 else INF
+    return Expression("literal", "real", _value=value)
 
 
 def bool_lit(value):

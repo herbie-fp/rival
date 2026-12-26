@@ -5,20 +5,18 @@ from __future__ import annotations
 import ctypes as C
 import ctypes.util
 from enum import IntEnum
-import math
 import keyword
+import math
 from dataclasses import dataclass
 import os
 import platform
-from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from threading import Lock
-from typing import Mapping, Optional, Sequence
 
-from ._expressions import Expression, _require
+from ._expressions import Expression, _fraction_text, _integer_text, _require
 from ._dtypes import _DType
-from ._roundings import Rounding as _PublicRounding
+from ._roundings import Rounding
 
 ABI_VERSION = 4
 INVALID_EXPR = 0xFFFFFFFF
@@ -98,12 +96,14 @@ class DiscType(IntEnum):
     F64 = 2
 
 
-class Rounding(IntEnum):
-    NEAREST = 0
-    UP = 1
-    DOWN = 2
-    TOWARD_ZERO = 3
-    AWAY_ZERO = 4
+# MPFR and Rival assign different numeric codes to the rounding modes.
+_MPFR_ROUNDING = {
+    Rounding.nearest: 0,
+    Rounding.toward_zero: 1,
+    Rounding.up: 2,
+    Rounding.down: 3,
+    Rounding.away_zero: 4,
+}
 
 
 class OutputPolicy(IntEnum):
@@ -216,6 +216,8 @@ class _RivalInput(C.Structure):
 class _Execution(C.Structure):
     _fields_ = [("instruction_idx", _i32), ("precision", _u32),
                 ("time_ms", C.c_double), ("iteration", _u32)]
+
+
 _version = _fn("rival_version", _u32, [])
 
 if _version() != ABI_VERSION:
@@ -225,6 +227,7 @@ _builder_new = _fn("rival_expr_builder_new", _i32, [C.POINTER(_charp), _size, C.
 _builder_free = _fn("rival_expr_builder_free", None, [_voidp])
 _expr_var = _fn("rival_expr_var", _u32, [_voidp, _charp])
 _expr_f64 = _fn("rival_expr_f64", _u32, [_voidp, C.c_double])
+_expr_text = _fn("rival_expr_text", _u32, [_voidp, _charp])
 _expr_bigint = _fn("rival_expr_bigint", _u32, [_voidp, _charp])
 _expr_bigrational = _fn("rival_expr_bigrational", _u32, [_voidp, _charp, _charp])
 _expr_pi = _fn("rival_expr_pi", _u32, [_voidp])
@@ -249,12 +252,9 @@ _mpfr_zero_p = _mpfr.mpfr_zero_p
 _mpfr_zero_p.argtypes = [_voidp]
 _mpfr_zero_p.restype = C.c_int
 _set_profiling = _fn("rival_machine_set_profiling", _i32, [_voidp, C.c_bool])
-_get_profiling = _fn("rival_machine_get_profiling", C.c_bool, [_voidp])
 _profiler_reset = _fn("rival_machine_profiler_reset", _i32, [_voidp])
 _profiler_executions = _fn("rival_machine_profiler_executions", _i32, [_voidp, C.POINTER(_Execution), _size, C.POINTER(_size)])
 _instruction_names = _fn("rival_machine_instruction_names", _i32, [_voidp, C.POINTER(C.POINTER(_charp)), C.POINTER(_size)])
-_iterations = _fn("rival_machine_iterations", _u32, [_voidp])
-_bumps = _fn("rival_machine_bumps", _u32, [_voidp])
 
 
 def _check(status: int) -> None:
@@ -263,32 +263,12 @@ def _check(status: int) -> None:
         raise error(f"Rival call failed with status {status}")
 
 
-_UNARY = {
-    "neg": UnaryOp.NEG, "abs": UnaryOp.FABS,
-    "sqrt": UnaryOp.SQRT, "cbrt": UnaryOp.CBRT, "pow2": UnaryOp.POW2,
-    "exp": UnaryOp.EXP, "exp2": UnaryOp.EXP2, "expm1": UnaryOp.EXPM1,
-    "log": UnaryOp.LOG, "log2": UnaryOp.LOG2, "log10": UnaryOp.LOG10,
-    "log1p": UnaryOp.LOG1P, "logb": UnaryOp.LOGB, "sin": UnaryOp.SIN,
-    "cos": UnaryOp.COS, "tan": UnaryOp.TAN, "asin": UnaryOp.ASIN,
-    "acos": UnaryOp.ACOS, "atan": UnaryOp.ATAN, "sinh": UnaryOp.SINH,
-    "cosh": UnaryOp.COSH, "tanh": UnaryOp.TANH, "asinh": UnaryOp.ASINH,
-    "acosh": UnaryOp.ACOSH, "atanh": UnaryOp.ATANH, "erf": UnaryOp.ERF,
-    "erfc": UnaryOp.ERFC, "lgamma": UnaryOp.LGAMMA, "tgamma": UnaryOp.TGAMMA,
-    "rint": UnaryOp.RINT, "round": UnaryOp.ROUND, "ceil": UnaryOp.CEIL,
-    "floor": UnaryOp.FLOOR, "trunc": UnaryOp.TRUNC, "not": UnaryOp.NOT,
-    "error": UnaryOp.ERROR,
-}
-_BINARY = {name: code for name, code in (
-    ("add", BinaryOp.ADD), ("sub", BinaryOp.SUB), ("mul", BinaryOp.MUL),
-    ("div", BinaryOp.DIV), ("pow", BinaryOp.POW), ("hypot", BinaryOp.HYPOT),
-    ("fmin", BinaryOp.FMIN), ("fmax", BinaryOp.FMAX), ("fdim", BinaryOp.FDIM),
-    ("copysign", BinaryOp.COPYSIGN), ("fmod", BinaryOp.FMOD),
-    ("remainder", BinaryOp.REMAINDER), ("atan2", BinaryOp.ATAN2),
-    ("and_", BinaryOp.AND), ("or_", BinaryOp.OR), ("xor", BinaryOp.NE),
-    ("eq", BinaryOp.EQ), ("ne", BinaryOp.NE), ("lt", BinaryOp.LT),
-    ("le", BinaryOp.LE), ("gt", BinaryOp.GT), ("ge", BinaryOp.GE),
-)}
-_UNARY["not_"] = UnaryOp.NOT
+_UNARY = {op.name.lower(): op for op in UnaryOp}
+_UNARY.update(abs=UnaryOp.FABS, not_=UnaryOp.NOT)
+_BINARY = {op.name.lower(): op for op in BinaryOp}
+_BINARY.update(and_=BinaryOp.AND, or_=BinaryOp.OR, xor=BinaryOp.NE)
+_TERNARY = {"ite": TernaryOp.IF, "fma": TernaryOp.FMA}
+_CONSTANTS = {"PI": _expr_pi, "E": _expr_e, "INF": _expr_inf}
 
 
 def _lower(node: Expression, builder: int, memo: dict) -> int:
@@ -298,31 +278,34 @@ def _lower(node: Expression, builder: int, memo: dict) -> int:
         return memo[key]
     kind = node._kind
     if kind == "literal":
-        value = node._value if node.type == "bool" else node._args[0]
+        value = node._value
         if isinstance(value, (bool, float)):
             handle = _expr_f64(builder, float(value))
         elif isinstance(value, int):
-            handle = _expr_bigint(builder, node._value.encode())
+            handle = _expr_bigint(builder, _integer_text(value).encode())
+        elif isinstance(value, str):
+            handle = _expr_text(builder, value.encode())
+            if handle == INVALID_EXPR:
+                raise ValueError(f"Invalid real literal: {value!r}")
         else:
             handle = _expr_bigrational(
-                builder, str(Decimal(value.numerator)).encode(),
-                str(Decimal(value.denominator)).encode())
+                builder, _integer_text(value.numerator).encode(),
+                _integer_text(value.denominator).encode())
     elif kind == "var":
         handle = _expr_var(builder, node._value.encode())
     elif kind == "constant":
         if node._value == "NAN":
             handle = _expr_f64(builder, math.nan)
         else:
-            handle = {"PI": _expr_pi, "E": _expr_e, "INF": _expr_inf}[node._value](builder)
+            handle = _CONSTANTS[node._value](builder)
     else:
         args = [_lower(arg, builder, memo) for arg in node._args]
         if kind in _UNARY:
-            handle = _expr_unary(builder, int(_UNARY[kind]), *args)
+            handle = _expr_unary(builder, _UNARY[kind], *args)
         elif kind in _BINARY:
-            handle = _expr_binary(builder, int(_BINARY[kind]), *args)
+            handle = _expr_binary(builder, _BINARY[kind], *args)
         else:
-            code = {"ite": TernaryOp.IF, "fma": TernaryOp.FMA}[kind]
-            handle = _expr_ternary(builder, int(code), *args)
+            handle = _expr_ternary(builder, _TERNARY[kind], *args)
     if handle == INVALID_EXPR:
         raise ValueError(f"Could not compile expression: {node}")
     memo[key] = handle
@@ -334,11 +317,14 @@ _MAX_I64 = (1 << 63) - 1
 _MAX_U64 = (1 << 64) - 1
 
 
-def _validate_input(value: object, expected: Optional[str], name: str) -> None:
+def _validate_input(value: object, expected: str, name: str) -> None:
     if expected == "bool" and not isinstance(value, bool):
         raise TypeError(f"Input {name!r} must be bool")
-    if expected == "real" and isinstance(value, bool):
-        raise TypeError(f"Input {name!r} must be a real input, not bool")
+    if expected == "real" and (
+        isinstance(value, bool)
+        or (isinstance(value, str) and value.strip().lower() in ("true", "false"))
+    ):
+        raise ValueError(f"Input {name!r} must be a real number, got a boolean")
     if not isinstance(value, (bool, int, float, Fraction, str)):
         raise TypeError(f"Input {name!r} must be int, float, bool, Fraction, or str")
 
@@ -361,13 +347,13 @@ def _encode_input(value: object) -> tuple[_RivalInput, object]:
             return tagged(_InputKind.I64, i64_value=value)
         if 0 <= value <= _MAX_U64:
             return tagged(_InputKind.U64, u64_value=value)
-        return text_input(str(Decimal(value)))
+        return text_input(_integer_text(value))
     if isinstance(value, Fraction):
         numerator, denominator = value.numerator, value.denominator
         if _MIN_I64 <= numerator <= _MAX_I64 and 1 <= denominator <= _MAX_U64:
             owner = _RivalRational(numerator, denominator)
             return _RivalInput(_InputKind.RATIONAL, _InputValue(rational_value=C.cast(C.pointer(owner), _voidp))), owner
-        return text_input(f"{Decimal(numerator)}/{Decimal(denominator)}")
+        return text_input(_fraction_text(value))
     if isinstance(value, str):
         return text_input(value)
     if isinstance(value, float):
@@ -378,63 +364,38 @@ def _encode_input(value: object) -> tuple[_RivalInput, object]:
 class _Evaluator:
     """A compiled Rival expression set. Close it when finished."""
 
-    def __init__(self, handle: int, variables: Sequence[str], input_types: Mapping[str, Optional[str]], discs: Sequence[str], roundings: Sequence[Optional[_PublicRounding]]):
+    def __init__(self, handle, input_types, dtypes):
         self._handle = handle
-        self.variables = tuple(variables)
-        self.input_types = dict(input_types)
-        self.discs = tuple(discs)
-        self.roundings = tuple(roundings)
-        self.output_count = len(discs)
+        self.input_types = input_types
+        self.dtypes = dtypes
 
     def close(self) -> None:
         if self._handle:
             _machine_free(self._handle)
             self._handle = None
 
-    def __enter__(self):
-        if not self._handle:
-            raise RuntimeError("Machine is closed")
-        return self
-
-    def __exit__(self, *_exc):
-        self.close()
-
     def apply(self, *point: object):
-        # Require every output to be valid and correctly rounded.
-        policy = OutputPolicy.REQUIRE_ALL
+        if len(point) != len(self.input_types):
+            names = tuple(self.input_types)
+            raise ValueError(f"Expected {len(names)} input value(s) in variable order {names}")
 
-        if not self._handle:
-            raise RuntimeError("Machine is closed")
-        if len(point) != len(self.variables):
-            raise ValueError(f"Expected {len(self.variables)} input value(s) in variable order {self.variables}")
+        for (name, expected), value in zip(self.input_types.items(), point):
+            _validate_input(value, expected, name)
 
-        for name, value in zip(self.variables, point):
-            _validate_input(value, self.input_types[name], name)
-
+        # Keep text buffers and rational cells alive until the native call returns.
         encoded = [_encode_input(value) for value in point]
-        # Keep encoded alive: it owns text, rational storage, and MPFR owners.
-        args = (_RivalInput * len(encoded))(*(item for item, owner in encoded))
-        out = (_voidp * self.output_count)()
-        _check(_apply_any(self._handle, args, len(args), None, int(policy), out, len(out)))
-        mpfr_roundings = {
-            _PublicRounding.nearest: 0, _PublicRounding.toward_zero: 1,
-            _PublicRounding.up: 2, _PublicRounding.down: 3,
-            _PublicRounding.away_zero: 4,
-        }
+        args = (_RivalInput * len(encoded))(*(item for item, _ in encoded))
+        out = (_voidp * len(self.dtypes))()
+        _check(_apply_any(self._handle, args, len(args), None, OutputPolicy.REQUIRE_ALL, out, len(out)))
         values = tuple(
-            (not _mpfr_zero_p(ptr)) if typ == "bool"
-            else _mpfr_get_d(ptr, mpfr_roundings[rounding or _PublicRounding.nearest])
-            for ptr, typ, rounding in zip(out, self.discs, self.roundings)
+            not _mpfr_zero_p(ptr) if dtype.name == "bool"
+            else _mpfr_get_d(ptr, _MPFR_ROUNDING[dtype.rnd])
+            for ptr, dtype in zip(out, self.dtypes)
         )
-        return values[0] if self.output_count == 1 else values
+        return values[0] if len(values) == 1 else values
 
-    @property
-    def profiling_enabled(self) -> bool:
-        return bool(_get_profiling(self._handle))
-
-    @profiling_enabled.setter
-    def profiling_enabled(self, enabled: bool) -> None:
-        _check(_set_profiling(self._handle, bool(enabled)))
+    def set_profiling(self, enabled: bool) -> None:
+        _check(_set_profiling(self._handle, enabled))
 
     @property
     def profiling_info(self) -> list[dict[str, object]]:
@@ -461,29 +422,24 @@ class _Evaluator:
         _check(_profiler_reset(self._handle))
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True)
 class _Output:
     """An expression with float64 or boolean output."""
 
     expr: Expression
     dtype: _DType
 
-    def __init__(self, expr: Expression, *, dtype: _DType):
-        _require(expr)
-        if not isinstance(dtype, _DType):
-            raise TypeError("dtype must be r.float64 or r.bool (optionally configured with rnd)")
-        _require(expr, "bool" if dtype.name == "bool" else "real")
-        object.__setattr__(self, "expr", expr)
-        object.__setattr__(self, "dtype", dtype)
+    def __post_init__(self):
+        if not isinstance(self.dtype, _DType):
+            raise TypeError("dtype must be r.float64 or r.bool")
+        _require(self.expr, "bool" if self.dtype.name == "bool" else "real")
 
 
 def _compile(variables, exprs, max_precision, profile_capacity):
     """Build a fresh evaluator without changing the public machine."""
-    itypes = {var._value: var.type for var in variables}
-    variables = tuple(itypes)
-    discs = [expr.dtype.name for expr in exprs]
-    disc_types = {"bool": DiscType.BOOL, "float64": DiscType.F64}
-    names = (_charp * len(variables))(*(v.encode() for v in variables))
+    input_types = {var._value: var.type for var in variables}
+    dtypes = tuple(output.dtype for output in exprs)
+    names = (_charp * len(input_types))(*(name.encode() for name in input_types))
     builder = _voidp()
     _check(_builder_new(names, len(names), C.byref(builder)))
     options = _voidp()
@@ -491,21 +447,19 @@ def _compile(variables, exprs, max_precision, profile_capacity):
     try:
         memo = {}
         handles = [_lower(output.expr, builder, memo) for output in exprs]
-        if any(handle == INVALID_EXPR for handle in handles):
-            raise ValueError("Could not compile expression")
         _check(_options_new(C.byref(options)))
         _check(_options_max_precision(options, max_precision))
         _check(_options_profile_capacity(options, profile_capacity))
         handle_array = (_u32 * len(handles))(*handles)
-        types = (_DiscretizationCode * len(handles))(*(
+        types = (_DiscretizationCode * len(dtypes))(*(
             _DiscretizationCode(
-                int(disc_types[expr.dtype.name]),
-                int(expr.dtype.rnd.value if expr.dtype.rnd is not None else Rounding.NEAREST),
+                DiscType.BOOL if dtype.name == "bool" else DiscType.F64,
+                (dtype.rnd or Rounding.nearest).value,
             )
-            for expr in exprs
+            for dtype in dtypes
         ))
         _check(_machine_new(builder, handle_array, types, len(handles), options, C.byref(machine)))
-        return _Evaluator(machine.value, variables, itypes, discs, [expr.dtype.rnd for expr in exprs])
+        return _Evaluator(machine.value, input_types, dtypes)
     finally:
         if options:
             _options_free(options)
@@ -576,7 +530,7 @@ class Machine:
     def _rebuild(self, variables, outputs):
         replacement = _compile(variables, outputs, self._max_precision, self._profile_capacity)
         try:
-            replacement.profiling_enabled = self._profiling
+            replacement.set_profiling(self._profiling)
         except BaseException:
             replacement.close()
             raise
@@ -640,7 +594,7 @@ class Machine:
             self._check_open()
             enabled = bool(enabled)
             if self._compiled is not None:
-                self._compiled.profiling_enabled = enabled
+                self._compiled.set_profiling(enabled)
             self._profiling = enabled
 
     @property

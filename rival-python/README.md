@@ -79,17 +79,23 @@ with r.machine() as m:
     m.add(expression, dtype=r.float64)
 ```
 
-`real_lit` accepts integers, strings, `Fraction`, `Decimal`, and floats.
-Integers, fractions, decimals, and decimal/scientific or fraction strings retain
+`real_lit` accepts integers, strings, `Fraction`, and floats.
+Integers, fractions, and decimal/scientific or fraction strings retain
 their exact values. Floats retain their already-rounded binary values:
 `r.real_lit("0.1")` is exactly one tenth, while `r.real_lit(0.1)` is not.
 `r.real_lit("1e400")` is finite; Python's `1e400` is already infinity.
-`real_lit()` parses integer fractions and decimal strings in Python and raises
-`ValueError` immediately for invalid numerals. Underscores are allowed only
-between digits, as in `"1_000.25"`. Decimal and fraction strings preserve
-signed zero. Both `"-0/1"` and `"0/-1"` give `-0.0`, while `"-0/-1"` gives
-`+0.0`. NaN strings accept an optional sign and any capitalization of `NaN`.
-Payloads and signaling NaNs raise `ValueError`.
+
+Rust parses numeric strings for both literals and runtime inputs. Invalid text
+raises `ValueError` when `m.add()` compiles a literal and `MisuseError` when
+the evaluator loads an input. Unused numeric text is not parsed. Python
+rejects embedded NULs immediately.
+
+Use ASCII digits, optional signs, decimal or scientific notation, or integer
+fractions. Whitespace is allowed around the number and the fraction bar.
+Underscores may separate digits, as in `"1_000.25"`. Both `"-0/1"` and
+`"0/-1"` give `-0.0`, while `"-0/-1"` gives `+0.0`. NaN strings accept an
+optional sign and any capitalization of `NaN`. Payloads and signaling NaNs
+are rejected.
 
 `bool_lit` accepts only `True` or `False`, not integers.
 The constants `r.PI`, `r.E`, `r.INF`, and `r.NAN` are expressions.
@@ -170,7 +176,9 @@ Library functions include `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
 
 The explicit-literal rule applies only to expression construction.
 Real inputs to `apply` accept Python `int`, `float`, `fractions.Fraction`,
-and `str`; boolean inputs require `bool`. Input types can be mixed in one call.
+and numeric strings. Python booleans and the strings `"true"` and `"false"`
+raise `ValueError` for real inputs, regardless of capitalization or surrounding
+whitespace. Boolean inputs require a Python `bool`.
 
 Integers and fractions retain exact values. Small values use native FFI fields;
 larger values use exact text without rounding to float. Python floats preserve
@@ -186,6 +194,4 @@ with r.machine() as m:
     assert m.apply("1/3") == 0.0
 ```
 
-Input strings are passed unchanged as UTF-8 to the native parser, which supports
-decimal/scientific notation and integer fractions such as `"1/3"`.
 Malformed native input raises a `RivalError` subclass.

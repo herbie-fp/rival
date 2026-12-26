@@ -7,6 +7,8 @@ from ._roundings import Rounding, nearest
 
 
 _UNSET = object()
+
+
 @dataclass(frozen=True, repr=False)
 class _DType:
     name: str

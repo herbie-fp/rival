@@ -240,8 +240,7 @@ pub unsafe extern "C" fn rival_machine_expr_count(machine: *const RivalMachine) 
     unsafe { machine.as_ref() }.map_or(0, |machine| machine.n_exprs)
 }
 
-/// Apply typed point values. Text inputs are parsed by Rust at each
-/// instruction's working precision.
+/// Apply typed point values. Numeric text is parsed when the input is loaded.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
     machine: *mut RivalMachine,
