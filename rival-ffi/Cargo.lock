@@ -303,6 +303,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
+name = "rival-ffi"
+version = "0.1.0"
+dependencies = [
+ "cbindgen",
+ "gmp-mpfr-sys",
+ "num_enum",
+ "rival3",
+ "rug",
+]
+
+[[package]]
 name = "rival3"
 version = "0.1.0"
 dependencies = [
@@ -311,17 +322,6 @@ dependencies = [
  "itertools",
  "rug",
  "thiserror",
-]
-
-[[package]]
-name = "rival3-ffi"
-version = "0.1.0"
-dependencies = [
- "cbindgen",
- "gmp-mpfr-sys",
- "num_enum",
- "rival3",
- "rug",
 ]
 
 [[package]]

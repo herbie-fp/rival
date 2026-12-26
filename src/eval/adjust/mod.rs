@@ -69,6 +69,45 @@ impl<D: Discretization> Machine<D> {
     }
 }
 
+/// Mark the instructions needed by both regular and bumps tuning.
+/// The caller must initialize all entries to true.
+fn mark_dependencies<D: Discretization>(
+    machine: &Machine<D>,
+    hints: &[Hint],
+    work_repeats: &mut [bool],
+) {
+    // Mark all outputs for reevaluation.
+    for &root in &machine.outputs {
+        work_repeats[root] = false;
+    }
+
+    // Traverse instructions from outputs to inputs to mark necessary reevaluations.
+    for idx in (0..work_repeats.len()).rev() {
+        if work_repeats[idx] {
+            continue;
+        }
+        let reg = &machine.registers[idx];
+        if matches!(hints[idx], Hint::KnownBool(_) | Hint::Skip)
+            || (reg.lo.immovable && reg.hi.immovable)
+        {
+            work_repeats[idx] = true;
+            continue;
+        }
+
+        let mut mark = |reg: usize| {
+            work_repeats[reg] = false;
+        };
+        // Skipped operands may still hold values from a previous evaluation.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = machine.instructions[idx].data.input_at(pos as usize) {
+                mark(child);
+            }
+        } else {
+            path_reduction(machine, idx, &mut mark);
+        }
+    }
+}
+
 /// Compute required precision for each instruction by propagating from outputs to inputs
 fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) -> bool {
     let instruction_count = machine.instructions.len();
@@ -82,6 +121,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
 
     let mut vprecs = vec![0u32; instruction_count];
     let mut work_repeats = vec![true; instruction_count];
+    mark_dependencies(machine, hints, &mut work_repeats);
 
     // Step 1: Add slack bits to outputs that hit discretization boundaries.
     // Slack grows exponentially with iteration to push intervals away from boundaries.
@@ -92,38 +132,19 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         }
     }
 
-    // Step 1b: Check if reevaluation is needed.
-
-    // Mark all outputs for reevaluation.
-    for &root in &machine.outputs {
-        work_repeats[root] = false;
-    }
-
-    // Traverse instructions from outputs to inputs to mark necessary reevaluations.
-    for idx in (0..instruction_count).rev() {
-        if work_repeats[idx] {
-            continue;
-        }
-        let reg = &machine.registers[idx];
-        if reg.lo.immovable && reg.hi.immovable {
-            work_repeats[idx] = true;
-            continue;
-        }
-
-        let mut mark = |reg: usize| {
-            work_repeats[reg] = false;
-        };
-        path_reduction(machine, idx, &mut mark);
-    }
-
     // Step 2: Precision tuning.
     if precision_tuning(machine, hints, &work_repeats, &mut vprecs) {
         return true;
     }
 
     // Step 3: Update repeats based on new precisions.
-    let mut any_reevaluation =
-        update_repeats(machine, &mut work_repeats, &vprecs, first_tuning_pass);
+    let mut any_reevaluation = update_repeats(
+        machine,
+        hints,
+        &mut work_repeats,
+        &vprecs,
+        first_tuning_pass,
+    );
 
     // Step 4: If no precision increase, try logspan bumps.
     if !any_reevaluation {
@@ -132,12 +153,18 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
         vprecs.fill(0);
-        work_repeats.fill(false);
+        work_repeats.fill(true);
+        mark_dependencies(machine, hints, &mut work_repeats);
         if precision_tuning(machine, hints, &work_repeats, &mut vprecs) {
             return true;
         }
-        any_reevaluation =
-            update_repeats(machine, &mut work_repeats, &vprecs, first_tuning_pass);
+        any_reevaluation = update_repeats(
+            machine,
+            hints,
+            &mut work_repeats,
+            &vprecs,
+            first_tuning_pass,
+        );
         if !any_reevaluation {
             return true;
         }

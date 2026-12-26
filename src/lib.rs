@@ -1,4 +1,4 @@
-//! # Rival 3: Real Computation via Interval Arithmetic
+//! # Rival: Real Computation via Interval Arithmetic
 //!
 //! Rival is an advanced interval arithmetic library for
 //! arbitrary-precision computation of complex mathematical expressions.
@@ -8,7 +8,7 @@
 //! ["An Interval Arithmetic for Robust Error Estimation"](https://arxiv.org/abs/2107.05784).
 //!
 //! Rival is a part of the [Herbie project](https://herbie.uwplse.org),
-//! and is developed [on Github](https://github.com/herbie-fp/rival3).
+//! and is developed [on Github](https://github.com/herbie-fp/rival).
 //!
 //! # Real Computation
 //!
@@ -72,4 +72,5 @@ pub use eval::input::{Input, InputRange};
 pub use eval::machine::{Discretization, Hint, Machine, MachineBuilder, Strategy};
 pub use eval::profile::Execution;
 pub use eval::run::{OutputPolicy, RivalError};
-pub use interval::{ErrorFlags, IntoIval, Ival, ParseIvalError};
+pub use eval::input::ParseIvalError;
+pub use interval::{ErrorFlags, Ival};

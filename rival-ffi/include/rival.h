@@ -1,5 +1,5 @@
-#ifndef RIVAL3_FFI_H
-#define RIVAL3_FFI_H
+#ifndef RIVAL_FFI_H
+#define RIVAL_FFI_H
 
 /* Generated with cbindgen:0.29.2 */
 
@@ -176,6 +176,7 @@ enum RivalStrategy
  {
     RIVAL_STRATEGY_ADAPTIVE = 0,
     RIVAL_STRATEGY_BASELINE = 1,
+    RIVAL_STRATEGY_ADAPTIVE_EARLY_EXIT = 2,
 };
 #ifndef __cplusplus
 typedef uint32_t RivalStrategy;
@@ -316,17 +317,6 @@ size_t rival_machine_var_count(const RivalMachine *machine);
 size_t rival_machine_expr_count(const RivalMachine *machine);
 
 /**
- * Apply MPFR point inputs. Adaptive evaluation stops when refinement cannot progress.
- */
-RivalError rival_machine_apply_mpfr_to_mpfr(RivalMachine *machine,
-                                            const mpfr_srcptr *args,
-                                            size_t n_args,
-                                            const RivalHints *hints,
-                                            RivalOutputPolicy policy,
-                                            mpfr_srcptr *out,
-                                            size_t n_out);
-
-/**
  * Apply typed point values. Text inputs are parsed by Rust at each
  * instruction's working precision.
  */
@@ -338,21 +328,6 @@ RivalError rival_machine_apply_any_to_mpfr(RivalMachine *machine,
                                            mpfr_srcptr *out,
                                            size_t n_out);
 
-/**
- * Apply binary64 inputs and return full-working-precision MPFR endpoints.
- * Output pointers are borrowed from the machine, as with `rival_machine_apply_any_to_mpfr`.
- */
-RivalError rival_machine_apply_f64_to_mpfr(RivalMachine *machine,
-                                           const double *args,
-                                           size_t n_args,
-                                           const RivalHints *hints,
-                                           RivalOutputPolicy policy,
-                                           mpfr_srcptr *out,
-                                           size_t n_out);
-
-/**
- * Apply binary64 point inputs.
- */
 RivalError rival_machine_apply_f64_to_f64(RivalMachine *machine,
                                           const double *args,
                                           size_t n_args,
@@ -360,15 +335,6 @@ RivalError rival_machine_apply_f64_to_f64(RivalMachine *machine,
                                           RivalOutputPolicy policy,
                                           double *out,
                                           size_t n_out);
-
-RivalError rival_machine_analyze_mpfr(RivalMachine *machine,
-                                      const mpfr_srcptr *rect,
-                                      size_t n_args,
-                                      const RivalHints *hints,
-                                      RivalOutputPolicy policy,
-                                      RivalAnalysis *out_analysis,
-                                      bool *out_converged,
-                                      RivalHints **out_hints);
 
 /**
  * Analyze typed bounds supplied as `[lo0, hi0, lo1, hi1, ...]`.
@@ -383,21 +349,6 @@ RivalError rival_machine_analyze(RivalMachine *machine,
                                  RivalAnalysis *out_analysis,
                                  bool *out_converged,
                                  RivalHints **out_hints);
-
-RivalError rival_machine_analyze_f64(RivalMachine *machine,
-                                     const double *bounds,
-                                     size_t n_args,
-                                     const RivalHints *hints,
-                                     RivalOutputPolicy policy,
-                                     RivalAnalysis *out_analysis,
-                                     bool *out_converged,
-                                     RivalHints **out_hints);
-
-/**
- * Enable the adaptive upper-bound precision-cap early exit at compilation.
- * Disabled by default; baseline evaluation ignores this option.
- */
-RivalError rival_machine_options_set_early_exit(RivalMachineOptions *options, bool enabled);
 
 RivalError rival_machine_options_new(RivalMachineOptions **out);
 
@@ -441,4 +392,4 @@ uint32_t rival_machine_bumps(const RivalMachine *machine);
 }  // extern "C"
 #endif  // __cplusplus
 
-#endif  /* RIVAL3_FFI_H */
+#endif  /* RIVAL_FFI_H */

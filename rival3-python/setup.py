@@ -16,22 +16,22 @@ def native_target() -> tuple[str, str]:
     arch = platform.machine().lower()
     arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(arch, arch)
     if system == "Windows":
-        return f"{arch}-windows", "rival3_ffi.dll"
+        return f"{arch}-windows", "rival_ffi.dll"
     if system == "Darwin":
-        return f"{arch}-apple-darwin", "librival3_ffi.dylib"
-    return f"{arch}-unknown-linux-gnu", "librival3_ffi.so"
+        return f"{arch}-apple-darwin", "librival_ffi.dylib"
+    return f"{arch}-unknown-linux-gnu", "librival_ffi.so"
 
 
 class BuildWithRust(build_py):
     def run(self):
         subprocess.run(
-            ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "rival3-ffi/Cargo.toml")],
+            ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "rival-ffi/Cargo.toml")],
             cwd=ROOT,
             check=True,
         )
         super().run()
         target, filename = native_target()
-        source = ROOT / "rival3-ffi/target/release" / filename
+        source = ROOT / "rival-ffi/target/release" / filename
         destination = Path(self.build_lib) / "rival3/private/native" / target
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination / filename)

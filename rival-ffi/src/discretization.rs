@@ -161,5 +161,5 @@ fn ordinal_distance_f64(x: f64, y: f64) -> usize {
         let bits = v.to_bits() as i64;
         if bits < 0 { !bits } else { bits }
     };
-    to_ordinal(y).wrapping_sub(to_ordinal(x)).unsigned_abs() as usize
+    to_ordinal(y).wrapping_sub(to_ordinal(x)).unsigned_abs().min(2) as usize
 }

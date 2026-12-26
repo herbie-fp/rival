@@ -27,11 +27,11 @@ impl<D: Discretization> Machine<D> {
     /// Evaluate the compiled real expressions on an input point
     /// represented as a slice of typed inputs.
     ///
-    /// Input conversion instructions call [`Ival::with_val`] at the precision
-    /// requested by the evaluation strategy, retaining original values for
-    /// refinement. [`Input::from`] accepts strings, booleans, primitive numbers,
-    /// and Rug numeric types. Inputs may change type between calls. All declared
-    /// arguments must be supplied, including unused ones.
+    /// MPFR point inputs are copied at their source precision. Other inputs
+    /// are enclosed at the precision requested by the evaluation strategy,
+    /// retaining original values for refinement. [`Input::from`] accepts strings,
+    /// booleans, primitive numbers, and Rug numeric types. Inputs may change type
+    /// between calls. All declared arguments must be supplied, including unused ones.
     ///
     /// `args` must be the same length as the `vars` passed to
     /// [`MachineBuilder::build`](super::machine::MachineBuilder::build). The output is a vector of output
@@ -45,7 +45,7 @@ impl<D: Discretization> Machine<D> {
     /// Adaptive evaluation has no iteration limit. If tuning stalls, it retries
     /// with logspan enabled and gives up if no further precision increase is
     /// possible. Working precisions are capped by [`Machine::max_precision`].
-    /// Opting into [`MachineBuilder::early_exit`](super::machine::MachineBuilder::early_exit)
+    /// Using [`Strategy::AdaptiveEarlyExit`]
     /// instead stops as soon as an adaptive tuning target reaches that cap.
     /// A [`Strategy::Baseline`] machine gives up when doubling its precision
     /// would exceed that cap.
@@ -85,7 +85,9 @@ impl<D: Discretization> Machine<D> {
         };
 
         match self.strategy {
-            Strategy::Adaptive => self.apply_adaptive(args, hint_slice, policy),
+            Strategy::Adaptive | Strategy::AdaptiveEarlyExit => {
+                self.apply_adaptive(args, hint_slice, policy)
+            }
             Strategy::Baseline => self.apply_baseline(args, hint_slice, policy),
         }
     }
@@ -101,7 +103,7 @@ impl<D: Discretization> Machine<D> {
             if let Some(results) = self.run_iteration(args, iteration, hints, policy)? {
                 return Ok(results);
             }
-            iteration = iteration.saturating_add(1);
+            iteration += 1;
         }
     }
 
@@ -127,7 +129,7 @@ impl<D: Discretization> Machine<D> {
                         return Err(RivalError::Unsamplable);
                     }
                     prec = next;
-                    iter = iter.saturating_add(1);
+                    iter += 1;
                 }
             }
         }
@@ -190,7 +192,7 @@ impl<D: Discretization> Machine<D> {
         // One analysis iteration at sampling iteration 0.
         self.iteration = 0;
         match self.strategy {
-            Strategy::Adaptive => {
+            Strategy::Adaptive | Strategy::AdaptiveEarlyExit => {
                 self.adjust(hint_slice);
             }
             Strategy::Baseline => self.baseline_adjust(self.disc.target().saturating_add(10)),

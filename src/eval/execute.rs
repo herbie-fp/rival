@@ -20,9 +20,10 @@ pub fn evaluate_instruction(
     // Split registers so we can mutate out_reg while reading inputs.
     let (before, rest) = registers.split_at_mut(out);
     let (out_reg, after) = rest.split_first_mut().expect("Invalid register index");
-    // Set the register's working precision before evaluating the instruction because all
-    // registers are by default allocated to max precision.
-    out_reg.set_prec(precision);
+    // LoadInput sets its own precision when it writes the input.
+    if !matches!(instruction.data, LoadInput { .. }) {
+        out_reg.set_prec(precision);
+    }
 
     // Helper to access any register despite the split.
     let get_reg = |idx: usize| -> &Ival {
@@ -34,13 +35,13 @@ pub fn evaluate_instruction(
     };
 
     match &instruction.data {
-        InstructionData::WithVal { input } => {
-            *out_reg = Ival::with_val(precision, &inputs[input.0]).map_err(|source| {
-                RivalError::InputParse {
+        InstructionData::LoadInput { input } => {
+            inputs[input.0]
+                .assign_to_ival(precision, out_reg)
+                .map_err(|source| RivalError::InputParse {
                     index: input.0,
                     source,
-                }
-            })?;
+                })?;
         }
         Literal { value } => {
             let val = &value.0;

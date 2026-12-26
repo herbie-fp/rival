@@ -2,8 +2,8 @@
 
 use super::value::{Endpoint, ErrorFlags, Ival, IvalClass, classify};
 use crate::mpfr::{
-    exp2_overflow_threshold, mpfr_get_exp, mpfr_integer, mpfr_log2, mpfr_odd, mpfr_pow, mpfr_pow2,
-    mpfr_sign, zero,
+    Overflow, mpfr_get_exp, mpfr_integer, mpfr_log2, mpfr_odd, mpfr_pow, mpfr_pow2, mpfr_sign,
+    with_overflow_threshold, zero,
 };
 use rug::{Assign, Float, float::Round};
 
@@ -66,13 +66,13 @@ impl Ival {
                 let hi_imm = eppow(hi_a, hi_b, x_class, y_class, &mut hi_out, Round::Up);
 
                 let (real_lo_imm, real_hi_imm) = if lo_out.is_zero() || hi_out.is_infinite() {
-                    let threshold = exp2_overflow_threshold(prec);
+                    let threshold_exp =
+                        with_overflow_threshold(Overflow::Exp2, prec, |_, hi| mpfr_get_exp(hi));
 
                     let log2_sum_exceeds_threshold = |exp: &Float, base: &Float| -> bool {
                         let mut log2_base = zero(prec);
                         mpfr_log2(base, &mut log2_base, Round::Zero);
-                        mpfr_get_exp(exp).saturating_add(mpfr_get_exp(&log2_base))
-                            > mpfr_get_exp(&threshold)
+                        mpfr_get_exp(exp).saturating_add(mpfr_get_exp(&log2_base)) > threshold_exp
                     };
 
                     let x_class_i = x_class as i32;

@@ -2,7 +2,7 @@
 
 use crate::eval::{
     instructions::InstructionData,
-    machine::{Discretization, Hint, Machine},
+    machine::{Discretization, Hint, Machine, Strategy},
     tricks::{TrickContext, clamp_to_bits},
 };
 use itertools::{enumerate, izip};
@@ -22,7 +22,7 @@ pub(super) fn precision_tuning<D: Discretization>(
     );
 
     for idx in (0..machine.instructions.len()).rev() {
-        if repeats[idx] || matches!(hints[idx], Hint::Skip) {
+        if repeats[idx] {
             continue;
         }
 
@@ -36,13 +36,22 @@ pub(super) fn precision_tuning<D: Discretization>(
             .saturating_add(clamp_to_bits(ctx.logspan(output)))
             .clamp(machine.min_precision, machine.max_precision);
 
-        if machine.early_exit && vprecs[idx] == machine.max_precision {
+        if machine.strategy == Strategy::AdaptiveEarlyExit && vprecs[idx] >= machine.max_precision {
             return true;
+        }
+
+        // An unselected operand may still be active through another output.
+        // Only the copied operand inherits this alias's precision requirements.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instruction.data.input_at(pos as usize) {
+                propagate_child(child, 0, parent_prec, vprecs);
+            }
+            continue;
         }
 
         // Propagate precision requirements to children based on error amplification.
         match &instruction.data {
-            InstructionData::WithVal { .. }
+            InstructionData::LoadInput { .. }
             | InstructionData::Literal { .. }
             | InstructionData::Rational { .. }
             | InstructionData::Constant { .. } => {}
@@ -88,23 +97,18 @@ pub(super) fn precision_tuning<D: Discretization>(
 }
 
 /// Update a child register with propagated precision requirements
-fn propagate_child(
-    child_reg: usize,
-    bounds: i64,
-    parent_prec: u32,
-    vprecs: &mut [u32],
-) {
+fn propagate_child(child_reg: usize, bounds: i64, parent_prec: u32, vprecs: &mut [u32]) {
     // TODO: We actually don't need clamp_to_bits here-- we can simply cast as u32 because we
     // assume that all stored precisions are positive and a cast won't overflow; see if there's
     // any noticeable performance difference if we don't use clamp_to_bits (likely not significant).
-    vprecs[child_reg] = clamp_to_bits(
-        (vprecs[child_reg] as i64).max((parent_prec as i64).saturating_add(bounds)),
-    );
+    vprecs[child_reg] =
+        clamp_to_bits((vprecs[child_reg] as i64).max((parent_prec as i64).saturating_add(bounds)));
 }
 
 /// Mark instructions that can skip reevaluation and report whether any work remains
 pub(super) fn update_repeats<D: Discretization>(
     machine: &mut Machine<D>,
+    hints: &[Hint],
     repeats: &mut [bool],
     vprecs: &[u32],
     first_tuning_pass: bool,
@@ -123,6 +127,14 @@ pub(super) fn update_repeats<D: Discretization>(
         &machine.initial_repeats
     )) {
         if repeats[idx] {
+            continue;
+        }
+
+        // The copied value changes exactly when its source is reevaluated.
+        if let Hint::Alias(pos) = hints[idx] {
+            if let Some(child) = instr.data.input_at(pos as usize) {
+                repeats[idx] = repeats[child];
+            }
             continue;
         }
 

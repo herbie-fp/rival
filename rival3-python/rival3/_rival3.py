@@ -140,11 +140,11 @@ def _library_path() -> Path:
     machine = platform.machine().lower()
     arch = {"amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine, machine)
     if system == "Windows":
-        subdir, filename = f"{arch}-windows", "rival3_ffi.dll"
+        subdir, filename = f"{arch}-windows", "rival_ffi.dll"
     elif system == "Darwin":
-        subdir, filename = f"{arch}-apple-darwin", "librival3_ffi.dylib"
+        subdir, filename = f"{arch}-apple-darwin", "librival_ffi.dylib"
     else:
-        subdir, filename = f"{arch}-unknown-linux-gnu", "librival3_ffi.so"
+        subdir, filename = f"{arch}-unknown-linux-gnu", "librival_ffi.so"
     packaged = Path(__file__).parent / "private" / "native" / subdir / filename
     if packaged.is_file():
         return packaged
@@ -153,7 +153,7 @@ def _library_path() -> Path:
     # rather than copying it into the source package as it does for wheels.
     source_root = Path(__file__).resolve().parents[2]
     for profile in ("release", "debug"):
-        built = source_root / "rival3-ffi" / "target" / profile / filename
+        built = source_root / "rival-ffi" / "target" / profile / filename
         if built.is_file():
             return built
     env_path = os.environ.get("RIVAL3_LIBRARY")
@@ -172,7 +172,7 @@ def _fn(name: str, restype, argtypes):
     try:
         fn = getattr(_lib, name)
     except AttributeError as exc:
-        raise ABIError(f"Native Rival library is missing required symbol {name}; rebuild rival3-ffi") from exc
+        raise ABIError(f"Native Rival library is missing required symbol {name}; rebuild rival-ffi") from exc
     fn.restype = restype
     fn.argtypes = argtypes
     return fn
