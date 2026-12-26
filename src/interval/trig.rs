@@ -53,8 +53,10 @@ fn ival_div_pi(x: &Ival, prec: u32, round_fn: fn(&mut Float) -> bool) -> (Float,
     mpfr_pi(&mut pi_hi, Round::Up);
 
     let (mut q_lo, mut q_hi) = (zero(prec), zero(prec));
-    mpfr_div(x.lo.as_float(), &pi_hi, &mut q_lo, Round::Down);
-    mpfr_div(x.hi.as_float(), &pi_lo, &mut q_hi, Round::Up);
+    let lo_divisor = if x.lo() < &0 { &pi_lo } else { &pi_hi };
+    let hi_divisor = if x.hi() < &0 { &pi_hi } else { &pi_lo };
+    mpfr_div(x.lo(), lo_divisor, &mut q_lo, Round::Down);
+    mpfr_div(x.hi(), hi_divisor, &mut q_hi, Round::Up);
     round_fn(&mut q_lo);
     round_fn(&mut q_hi);
     (q_lo, q_hi)
@@ -163,7 +165,6 @@ impl Ival {
                 IvalClass::Neg => self.monotonic_assign(&mpfr_cos, x),
                 IvalClass::Pos => self.comonotonic_assign(&mpfr_cos, x),
                 IvalClass::Mix => {
-                    self.set_prec(x.prec());
                     self.lo.immovable =
                         endpoint_min(&mpfr_cos, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
@@ -179,13 +180,11 @@ impl Ival {
                 } else if a == b && bfodd(&a) {
                     self.monotonic_assign(&mpfr_cos, x);
                 } else if bfsub_is_one(&a, &b) && bfeven(&a) {
-                    self.set_prec(x.prec());
                     self.lo.as_float_mut().assign(-1);
                     self.lo.immovable = false;
                     self.hi.immovable =
                         endpoint_max(&mpfr_cos, &x.lo, &x.hi, self.hi.as_float_mut());
                 } else if bfsub_is_one(&a, &b) && bfodd(&a) {
-                    self.set_prec(x.prec());
                     self.lo.immovable =
                         endpoint_min(&mpfr_cos, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
@@ -224,13 +223,11 @@ impl Ival {
                 } else if a == b && bfodd(&a) {
                     self.comonotonic_assign(&mpfr_sin, x);
                 } else if bfsub_is_one(&a, &b) && bfodd(&a) {
-                    self.set_prec(x.prec());
                     self.lo.as_float_mut().assign(-1);
                     self.lo.immovable = false;
                     self.hi.immovable =
                         endpoint_max(&mpfr_sin, &x.lo, &x.hi, self.hi.as_float_mut());
                 } else if bfsub_is_one(&a, &b) && bfeven(&a) {
-                    self.set_prec(x.prec());
                     self.lo.immovable =
                         endpoint_min(&mpfr_sin, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
@@ -299,7 +296,6 @@ impl Ival {
                 IvalClass::Neg => self.monotonic_assign(&cosu, x),
                 IvalClass::Pos => self.comonotonic_assign(&cosu, x),
                 IvalClass::Mix => {
-                    self.set_prec(x.prec());
                     self.lo.immovable = endpoint_min(&cosu, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
                     self.hi.immovable = false;
@@ -314,12 +310,10 @@ impl Ival {
                 } else if a == b && bfodd(&a) {
                     self.monotonic_assign(&cosu, x);
                 } else if bfsub_is_one(&a, &b) && bfeven(&a) {
-                    self.set_prec(x.prec());
                     self.lo.as_float_mut().assign(-1);
                     self.lo.immovable = false;
                     self.hi.immovable = endpoint_max(&cosu, &x.lo, &x.hi, self.hi.as_float_mut());
                 } else if bfsub_is_one(&a, &b) && bfodd(&a) {
-                    self.set_prec(x.prec());
                     self.lo.immovable = endpoint_min(&cosu, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
                     self.hi.immovable = false;
@@ -358,12 +352,10 @@ impl Ival {
                 } else if a == b && bfodd(&a) {
                     self.comonotonic_assign(&sinu, x);
                 } else if bfsub_is_one(&a, &b) && bfodd(&a) {
-                    self.set_prec(x.prec());
                     self.lo.as_float_mut().assign(-1);
                     self.lo.immovable = false;
                     self.hi.immovable = endpoint_max(&sinu, &x.lo, &x.hi, self.hi.as_float_mut());
                 } else if bfsub_is_one(&a, &b) && bfeven(&a) {
-                    self.set_prec(x.prec());
                     self.lo.immovable = endpoint_min(&sinu, &x.lo, &x.hi, self.lo.as_float_mut());
                     self.hi.as_float_mut().assign(1);
                     self.hi.immovable = false;

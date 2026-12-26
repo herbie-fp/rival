@@ -67,7 +67,7 @@ impl Ival {
             IvalClass::Neg => self.comonotonic_assign(&mpfr_abs, x),
             IvalClass::Pos => self.monotonic_assign(&mpfr_abs, x),
             IvalClass::Mix => {
-                let prec = x.prec();
+                let prec = self.prec();
                 let mut tmp1 = zero(prec);
                 let mut tmp2 = zero(prec);
 

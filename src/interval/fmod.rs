@@ -1,7 +1,7 @@
-use super::value::Ival;
+use super::value::{ErrorFlags, Ival};
 use crate::mpfr::{
     mpfr_add, mpfr_div, mpfr_fmod, mpfr_max, mpfr_min, mpfr_mul, mpfr_neg, mpfr_remainder,
-    mpfr_round, mpfr_sign, mpfr_sub, mpfr_trunc, zero,
+    mpfr_round, mpfr_sub, mpfr_trunc, zero,
 };
 use rug::{Assign, Float, float::Round, ops::AssignRound};
 use std::cmp::Ordering;
@@ -9,33 +9,17 @@ use std::cmp::Ordering;
 impl Ival {
     /// Compute the interval floating-point remainder `fmod(x, y)`.
     pub fn fmod_assign(&mut self, x: &Ival, y: &Ival) {
-        let y_lo = y.lo.as_float();
-        let y_hi = y.hi.as_float();
-        let y_straddles_zero = (y_lo.is_sign_negative() || y_lo.is_zero())
-            && (y_hi.is_sign_positive() || y_hi.is_zero());
-
-        self.err = x.err.union(&y.err);
-        if y_straddles_zero {
-            self.err.partial = true;
-        }
-        if y_lo.is_zero() && y_hi.is_zero() {
-            self.err.total = true;
-        }
-
         let mut y_abs = Ival::zero(y.prec());
         y_abs.exact_fabs_assign(y);
 
         let x_hi = x.hi.as_float();
         let x_lo = x.lo.as_float();
-        let hi_is_neg = mpfr_sign(x_hi) == -1 && !x_hi.is_zero();
-        let lo_is_pos = mpfr_sign(x_lo) == 1 || x_lo.is_zero();
-
-        if hi_is_neg {
+        if x_hi.is_sign_negative() {
             let mut neg_x = Ival::zero(x.prec());
             neg_x.exact_neg_assign(x);
             self.fmod_pos_assign(&neg_x, &y_abs);
             self.neg_inplace();
-        } else if lo_is_pos {
+        } else if x_lo.is_sign_positive() {
             self.fmod_pos_assign(x, &y_abs);
         } else {
             let zero_val = zero(x.prec());
@@ -55,37 +39,22 @@ impl Ival {
             self.assign_from(&pos_result);
             self.union_assign(neg_result);
         }
+        self.err = remainder_errors(x, y);
     }
 
     /// Compute the interval remainder `remainder(x, y)`.
     pub fn remainder_assign(&mut self, x: &Ival, y: &Ival) {
-        let y_lo = y.lo.as_float();
-        let y_hi = y.hi.as_float();
-        let y_straddles_zero = (y_lo.is_sign_negative() || y_lo.is_zero())
-            && (y_hi.is_sign_positive() || y_hi.is_zero());
-
-        self.err = x.err.union(&y.err);
-        if y_straddles_zero {
-            self.err.partial = true;
-        }
-        if y_lo.is_zero() && y_hi.is_zero() {
-            self.err.total = true;
-        }
-
         let mut y_abs = Ival::zero(y.prec());
         y_abs.exact_fabs_assign(y);
 
         let x_hi = x.hi.as_float();
         let x_lo = x.lo.as_float();
-        let hi_is_neg = mpfr_sign(x_hi) == -1 && !x_hi.is_zero();
-        let lo_is_pos = mpfr_sign(x_lo) == 1 || x_lo.is_zero();
-
-        if hi_is_neg {
+        if x_hi.is_sign_negative() {
             let mut neg_x = Ival::zero(x.prec());
             neg_x.exact_neg_assign(x);
             self.remainder_pos_assign(&neg_x, &y_abs);
             self.neg_inplace();
-        } else if lo_is_pos {
+        } else if x_lo.is_sign_positive() {
             self.remainder_pos_assign(x, &y_abs);
         } else {
             let zero_val = zero(x.prec());
@@ -105,6 +74,7 @@ impl Ival {
             self.assign_from(&pos_result);
             self.union_assign(neg_result);
         }
+        self.err = remainder_errors(x, y);
     }
 
     fn fmod_pos_assign(&mut self, x: &Ival, y: &Ival) {
@@ -268,10 +238,19 @@ impl Ival {
     }
 }
 
+fn remainder_errors(x: &Ival, y: &Ival) -> ErrorFlags {
+    let (lo, hi) = (y.lo(), y.hi());
+    let contains_zero =
+        (lo.is_sign_negative() || lo.is_zero()) && (hi.is_sign_positive() || hi.is_zero());
+    x.err.union(&y.err).union(&ErrorFlags::new(
+        contains_zero,
+        lo.is_zero() && hi.is_zero(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interval::ErrorFlags;
 
     #[test]
     fn fmod_below_divisor_rounds_outward_for_either_sign() {

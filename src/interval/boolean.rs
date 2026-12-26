@@ -1,5 +1,5 @@
 use super::value::{Endpoint, ErrorFlags, Ival};
-use rug::Assign;
+use rug::{Assign, float::Round, ops::AssignRound};
 use std::cmp::Ordering;
 
 impl Ival {
@@ -222,26 +222,23 @@ fn assign_union(out: &mut Ival, a: &Ival, b: &Ival) {
 
     // Helper to assign endpoint based on comparison.
     let assign_endpoint =
-        |out_ep: &mut Endpoint, a_ep: &Endpoint, b_ep: &Endpoint, prefer_smaller: bool| match a_ep
-            .val
-            .cmp(&b_ep.val)
-        {
-            Ordering::Equal => {
-                out_ep.as_float_mut().assign(a_ep.as_float());
-                out_ep.immovable = a_ep.immovable || b_ep.immovable;
-            }
-            Ordering::Less if prefer_smaller => {
-                out_ep.as_float_mut().assign(a_ep.as_float());
-                out_ep.immovable = a_ep.immovable;
-            }
-            Ordering::Greater if !prefer_smaller => {
-                out_ep.as_float_mut().assign(a_ep.as_float());
-                out_ep.immovable = a_ep.immovable;
-            }
-            _ => {
-                out_ep.as_float_mut().assign(b_ep.as_float());
-                out_ep.immovable = b_ep.immovable;
-            }
+        |out_ep: &mut Endpoint, a_ep: &Endpoint, b_ep: &Endpoint, prefer_smaller: bool| {
+            let round = if prefer_smaller {
+                Round::Down
+            } else {
+                Round::Up
+            };
+            let (selected, immovable) = match a_ep.val.cmp(&b_ep.val) {
+                Ordering::Equal => (a_ep, a_ep.immovable || b_ep.immovable),
+                Ordering::Less if prefer_smaller => (a_ep, a_ep.immovable),
+                Ordering::Greater if !prefer_smaller => (a_ep, a_ep.immovable),
+                _ => (b_ep, b_ep.immovable),
+            };
+            let exact = out_ep
+                .as_float_mut()
+                .assign_round(selected.as_float(), round)
+                == Ordering::Equal;
+            out_ep.immovable = immovable && exact;
         };
 
     assign_endpoint(&mut out.lo, &a.lo, &b.lo, true);

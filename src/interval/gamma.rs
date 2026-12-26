@@ -9,6 +9,24 @@ use rug::{Assign, Float, float::Round};
 impl Ival {
     /// Compute the interval logarithm of the absolute value of gamma of `x`.
     pub fn lgamma_assign(&mut self, x: &Ival) {
+        let (lo, hi) = (x.lo(), x.hi());
+        if x.err.total || (lo == hi && lo <= &0 && mpfr_integer(lo)) {
+            self.lo.as_float_mut().assign(f64::NAN);
+            self.hi.as_float_mut().assign(f64::NAN);
+            self.set_immovable(true, true);
+            self.err = ErrorFlags::error();
+            return;
+        }
+
+        // Gamma has a pole at each nonpositive integer.
+        let contains_pole = if lo <= &0 {
+            let mut first_integer = zero(lo.prec());
+            mpfr_ceil(lo, &mut first_integer, Round::Nearest);
+            &first_integer <= hi
+        } else {
+            false
+        };
+
         let prec = self.prec();
         let (neg, pos) = split_optional(x, &zero(x.prec()));
 
@@ -23,6 +41,8 @@ impl Ival {
             (None, Some(pos)) => self.lgamma_pos_assign(&pos),
             (None, None) => unreachable!("splitting an interval must retain at least one half"),
         }
+        self.err = self.err.union(&x.err);
+        self.err.partial |= contains_pole;
     }
 
     /// Compute the interval gamma of `x`.
@@ -30,6 +50,10 @@ impl Ival {
         let prec = self.prec();
         let mut log_y = Ival::zero(prec);
         log_y.lgamma_assign(x);
+        if log_y.err.total {
+            self.assign_from(&log_y);
+            return;
+        }
 
         let mut abs_y = Ival::zero(prec);
         abs_y.exp_assign(&log_y);
@@ -51,13 +75,8 @@ impl Ival {
             self.hi.as_float_mut().assign(f64::INFINITY);
             self.lo.immovable = x.lo.immovable;
             self.hi.immovable = x.hi.immovable;
-            self.err = ErrorFlags::new(true, x.err.total);
-        } else if lo == hi && mpfr_integer(lo) {
-            self.lo.as_float_mut().assign(f64::NAN);
-            self.hi.as_float_mut().assign(f64::NAN);
-            self.lo.immovable = true;
-            self.hi.immovable = true;
-            self.err = ErrorFlags::error();
+            self.err = log_y.err;
+            self.err.partial = true;
         } else if mpfr_even(&lo_floor) {
             self.assign_from(&abs_y);
         } else {
@@ -108,7 +127,11 @@ impl Ival {
             }
             (Some(left), None) => self.lgamma_basin_assign(&left),
             (None, Some(right)) => self.lgamma_basin_assign(&right),
-            (None, None) => self.set_full_range(),
+            (None, None) => {
+                let mut min = zero(prec);
+                mpfr_floor(x.lo(), &mut min, Round::Down);
+                self.lgamma_basin_bound_assign(&min);
+            }
         }
     }
 
@@ -178,14 +201,6 @@ impl Ival {
             self.hi.immovable = hi_immovable || (tmp == *self.hi.as_float() && lo_immovable);
         }
         self.err = x.err;
-    }
-
-    fn set_full_range(&mut self) {
-        self.lo.as_float_mut().assign(f64::NEG_INFINITY);
-        self.hi.as_float_mut().assign(f64::INFINITY);
-        self.lo.immovable = false;
-        self.hi.immovable = false;
-        self.err = ErrorFlags::none();
     }
 }
 
