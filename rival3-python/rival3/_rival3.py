@@ -96,7 +96,6 @@ class DiscType(IntEnum):
     BOOL = 0
     F32 = 1
     F64 = 2
-    BF70 = 3
 
 
 class Rounding(IntEnum):
@@ -249,45 +248,6 @@ _mpfr_get_d.restype = C.c_double
 _mpfr_zero_p = _mpfr.mpfr_zero_p
 _mpfr_zero_p.argtypes = [_voidp]
 _mpfr_zero_p.restype = C.c_int
-_mpfr_number_p = _mpfr.mpfr_number_p
-_mpfr_number_p.argtypes = [_voidp]
-_mpfr_number_p.restype = C.c_int
-_mpfr_get_prec = _mpfr.mpfr_get_prec
-_mpfr_get_prec.argtypes = [_voidp]
-_mpfr_get_prec.restype = C.c_long
-_mpfr_get_str = _mpfr.mpfr_get_str
-_mpfr_get_str.argtypes = [_voidp, C.POINTER(C.c_long), C.c_int, C.c_size_t, _voidp, C.c_int]
-_mpfr_get_str.restype = _voidp
-
-def _mpfr_to_int(ptr) -> int:
-    if not _mpfr_number_p(ptr):
-        raise OverflowError("int64 output is NaN or infinite")
-    precision = _mpfr_get_prec(ptr)
-    exponent = C.c_long()
-    digits = C.create_string_buffer(precision + 2)
-    _mpfr_get_str(digits, C.byref(exponent), 2, precision, ptr, 0)
-    text = digits.value.decode("ascii")
-    negative = text.startswith("-")
-    if negative:
-        text = text[1:]
-    significand = int(text, 2) if text else 0
-    shift = exponent.value - len(text)
-    if significand == 0:
-        result = 0
-    elif shift >= 0:
-        if exponent.value > 64:
-            raise OverflowError("rounded result is outside the int64 range")
-        result = significand << shift
-    else:
-        right = -shift
-        if right >= significand.bit_length() or significand & ((1 << right) - 1):
-            raise RuntimeError("int64 output MPFR value is not integral")
-        result = significand >> right
-    if negative:
-        result = -result
-    if result < -(1 << 63) or result > (1 << 63) - 1:
-        raise OverflowError("rounded result is outside the int64 range")
-    return result
 _set_profiling = _fn("rival_machine_set_profiling", _i32, [_voidp, C.c_bool])
 _get_profiling = _fn("rival_machine_get_profiling", C.c_bool, [_voidp])
 _profiler_reset = _fn("rival_machine_profiler_reset", _i32, [_voidp])
@@ -460,7 +420,7 @@ class _Evaluator:
             _PublicRounding.away_zero: 4,
         }
         values = tuple(
-            (not _mpfr_zero_p(ptr)) if typ == "bool" else _mpfr_to_int(ptr) if typ == "int64"
+            (not _mpfr_zero_p(ptr)) if typ == "bool"
             else _mpfr_get_d(ptr, mpfr_roundings[rounding or _PublicRounding.nearest])
             for ptr, typ, rounding in zip(out, self.discs, self.roundings)
         )
@@ -501,7 +461,7 @@ class _Evaluator:
 
 @dataclass(frozen=True, init=False)
 class _Output:
-    """An expression with float64, int64, or boolean output."""
+    """An expression with float64 or boolean output."""
 
     expr: Expression
     dtype: _DType
@@ -509,7 +469,7 @@ class _Output:
     def __init__(self, expr: Expression, *, dtype: _DType):
         _require(expr)
         if not isinstance(dtype, _DType):
-            raise TypeError("dtype must be r.float64, r.int64, or r.bool (optionally configured with rnd)")
+            raise TypeError("dtype must be r.float64 or r.bool (optionally configured with rnd)")
         _require(expr, "bool" if dtype.name == "bool" else "real")
         object.__setattr__(self, "expr", expr)
         object.__setattr__(self, "dtype", dtype)
@@ -520,7 +480,7 @@ def _compile(variables, exprs, max_precision, profile_capacity):
     itypes = {var._value: var.type for var in variables}
     variables = tuple(itypes)
     discs = [expr.dtype.name for expr in exprs]
-    disc_types = {"bool": DiscType.BOOL, "float64": DiscType.F64, "int64": DiscType.BF70}
+    disc_types = {"bool": DiscType.BOOL, "float64": DiscType.F64}
     names = (_charp * len(variables))(*(v.encode() for v in variables))
     builder = _voidp()
     _check(_builder_new(names, len(names), C.byref(builder)))
@@ -529,27 +489,6 @@ def _compile(variables, exprs, max_precision, profile_capacity):
     try:
         memo = {}
         handles = [_lower(output.expr, builder, memo) for output in exprs]
-        rounded_handles = []
-        for expr, handle in zip(exprs, handles):
-            if expr.dtype.name != "int64":
-                rounded_handles.append(handle)
-            elif expr.dtype.rnd is _PublicRounding.nearest:
-                rounded_handles.append(_expr_unary(builder, int(UnaryOp.ROUND), handle))
-            elif expr.dtype.rnd is _PublicRounding.toward_zero:
-                rounded_handles.append(_expr_unary(builder, int(UnaryOp.TRUNC), handle))
-            elif expr.dtype.rnd is _PublicRounding.up:
-                rounded_handles.append(_expr_unary(builder, int(UnaryOp.CEIL), handle))
-            elif expr.dtype.rnd is _PublicRounding.down:
-                rounded_handles.append(_expr_unary(builder, int(UnaryOp.FLOOR), handle))
-            else:  # away_zero = ceil(x) for x >= 0, floor(x) otherwise.
-                zero = _expr_f64(builder, 0.0)
-                nonnegative = _expr_binary(builder, int(BinaryOp.GE), handle, zero)
-                up = _expr_unary(builder, int(UnaryOp.CEIL), handle)
-                down = _expr_unary(builder, int(UnaryOp.FLOOR), handle)
-                rounded_handles.append(
-                    _expr_ternary(builder, int(TernaryOp.IF), nonnegative, up, down)
-                )
-        handles = rounded_handles
         if any(handle == INVALID_EXPR for handle in handles):
             raise ValueError("Could not compile expression")
         _check(_options_new(C.byref(options)))

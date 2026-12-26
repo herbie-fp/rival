@@ -13,7 +13,7 @@ class _DType:
     rnd: Optional[Rounding] = None
 
     def __post_init__(self):
-        if self.name not in ("float64", "int64", "bool"):
+        if self.name not in ("float64", "bool"):
             raise ValueError("Unknown output dtype")
         if self.name == "bool":
             if self.rnd is not None:
@@ -35,9 +35,6 @@ class _DType:
 
 
 float64 = _DType("float64", nearest)
-int64 = _DType("int64", nearest)
-# Short alias retained for parity with the public dtype API.
-int = int64
 bool = _DType("bool")
 
-__all__ = ["float64", "int64", "int", "bool"]
+__all__ = ["float64", "bool"]

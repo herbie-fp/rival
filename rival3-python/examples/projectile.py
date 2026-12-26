@@ -16,8 +16,8 @@ with r.machine() as model:
 
     model.add(height, dtype=r.float64)
     model.add(visible_height, dtype=r.float64)
-    model.add(height, dtype=r.int64(rnd=r.nearest))
+    model.add(round(height), dtype=r.float64)
     model.add(above_ground, dtype=r.bool)
 
-    print(model.apply(20, 1)) # (9.23713562373095, 9.23713562373095, 9, True)
-    print(model.apply(20, 4)) # (-21.911457505076196, 0.0, -22, False)
+    print(model.apply(20, 1)) # (9.23713562373095, 9.23713562373095, 9.0, True)
+    print(model.apply(20, 4)) # (-21.911457505076196, 0.0, -22.0, False)

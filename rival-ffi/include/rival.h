@@ -45,7 +45,6 @@ enum RivalFormat
     RIVAL_FORMAT_BOOL = 0,
     RIVAL_FORMAT_F32 = 1,
     RIVAL_FORMAT_F64 = 2,
-    RIVAL_FORMAT_BF70 = 3,
 };
 #ifndef __cplusplus
 typedef uint32_t RivalFormat;

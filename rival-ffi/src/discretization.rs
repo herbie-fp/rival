@@ -8,7 +8,6 @@ pub enum RivalFormat {
     Bool = 0,
     F32 = 1,
     F64 = 2,
-    Bf70 = 3,
 }
 
 #[repr(u32)]
@@ -63,7 +62,6 @@ impl RivalFormat {
             Self::Bool => 2,
             Self::F32 => f32::MANTISSA_DIGITS,
             Self::F64 => f64::MANTISSA_DIGITS,
-            Self::Bf70 => 70,
         }
     }
 }
@@ -100,7 +98,6 @@ impl RivalDiscretization {
             RivalFormat::F64 => Float::with_val(ty.precision(), v.to_f64_round(ty.round())),
             RivalFormat::F32 => Float::with_val(ty.precision(), v.to_f32_round(ty.round())),
             RivalFormat::Bool => v.clone(),
-            RivalFormat::Bf70 => Float::with_val_round(ty.precision(), v, ty.round()).0,
         }
     }
 }
@@ -119,15 +116,6 @@ impl Discretization for RivalDiscretization {
                     0
                 } else {
                     2
-                }
-            }
-            RivalFormat::Bf70 => {
-                if lo == hi {
-                    0
-                } else {
-                    let mut next = lo.clone();
-                    next.next_up();
-                    if &next == hi { 1 } else { 2 }
                 }
             }
             RivalFormat::F32 => ordinal_distance_f32(lo.to_f32(), hi.to_f32()),

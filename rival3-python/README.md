@@ -13,11 +13,11 @@ with r.machine() as m:
         y.ite(x + r.real_lit("1e400"), r.real_lit(1)),
         dtype=r.float64(rnd=r.nearest),
     )
-    m.add(r.sin(x), dtype=r.int64(rnd=r.up))
+    m.add(r.ceil(r.sin(x)), dtype=r.float64(rnd=r.up))
 
     print(m)
-    assert m.apply(2, True) == (float("inf"), 1)
-    assert m.apply(2, False) == (1.0, 1)
+    assert m.apply(2, True) == (float("inf"), 1.0)
+    assert m.apply(2, False) == (1.0, 1.0)
 ```
 
 For a larger example, [projectile.py](examples/projectile.py) builds a
@@ -49,14 +49,11 @@ the evaluator to update its input signature.
 Use `m.real_vars("x", "y")` or `m.bool_vars("enabled", "visible")` to declare
 several variables at once; each returns a tuple in declaration order.
 
-`add` requires `dtype=r.float64`, `dtype=r.int64`, or `dtype=r.bool`.
-Numeric dtypes default to nearest rounding (ties to even). Configure rounding
-on the dtype: `dtype=r.float64(rnd=r.up)` or `dtype=r.int64(rnd=r.down)`.
-Both numeric dtypes accept the rounding objects `r.nearest`, `r.up`, `r.down`,
+`add` requires `dtype=r.float64` or `dtype=r.bool`.
+`r.float64` defaults to nearest rounding (ties to even). Use `dtype=r.float64(rnd=r.up)`
+to configure rounding. Supported modes are `r.nearest`, `r.up`, `r.down`,
 `r.toward_zero`, and `r.away_zero`.
-Dtypes are immutable and reusable; configuring one does not change its default.
-Boolean outputs use `dtype=r.bool` and do not accept rounding. `int64` results outside the signed
-64-bit range raise `OverflowError`.
+Dtypes are immutable and reusable. Boolean outputs do not accept rounding.
 
 Use a context manager as above or call `m.close()` to release native resources.
 Closing is idempotent; a closed machine cannot be reused. `print(m)` displays
@@ -133,10 +130,10 @@ with r.machine() as m:
     x = m.real_var("x")
     m.add(x, dtype=r.float64)
     x += r.real_lit(3)
-    m.add(round(x), dtype=r.int64)
-    m.add(x // r.real_lit(2), dtype=r.int64)
+    m.add(round(x), dtype=r.float64)
+    m.add(x // r.real_lit(2), dtype=r.float64)
     m.add(x % r.real_lit(2), dtype=r.float64)
-    assert m.apply(-8) == (-8.0, -5, -3, 1.0)
+    assert m.apply(-8) == (-8.0, -5.0, -3.0, 1.0)
 ```
 
 Python `and`, `or`, `not`, conditional expressions, and chained comparisons
