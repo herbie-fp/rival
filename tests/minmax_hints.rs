@@ -35,7 +35,7 @@ fn minmax_hints_preserve_signed_zero() {
             InputRange::new(-0.0, hi).into(),
         ];
         let (_, hints, _) = machine.analyze_with_hints(&rect, None, policy).unwrap();
-        let results = machine.apply(&point, Some(&hints), 5, policy).unwrap();
+        let results = machine.apply(&point, Some(&hints), policy).unwrap();
         for (result, expected) in results.iter().zip([-0.0_f64, 0.0]) {
             assert_eq!(result.lo().to_f64().to_bits(), expected.to_bits());
             assert_eq!(result.hi().to_f64().to_bits(), expected.to_bits());

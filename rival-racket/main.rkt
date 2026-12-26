@@ -16,7 +16,7 @@
          rival-analyze)                 ; <RivalI, RivalI>* -> <ival[bool]>+
 
 (provide (contract-out [rival-compile compile/c]
-                       [baseline-compile compile/c]
+                       [baseline-compile baseline-compile/c]
                        [rival-profile (c:-> rival-machine? profile-key/c any)]
                        [rival-set-profiling! (c:-> rival-machine? any/c void?)]
                        [rival-profiling-enabled? (c:-> rival-machine? boolean?)])
@@ -31,7 +31,6 @@
          (struct-out discretization)
          (struct-out ival)
          *rival-max-precision*
-         *rival-max-iterations*
          *rival-profile-executions*
          (all-from-out "ops.rkt"))
 
@@ -137,7 +136,6 @@
                       (bigfloat->flonum value)))))
 
 (define *rival-max-precision* (make-parameter 10000))
-(define *rival-max-iterations* (make-parameter 5))
 (define *rival-profile-executions* (make-parameter 1000))
 
 (define-runtime-path native-root (build-path "private" "native"))
@@ -238,7 +236,7 @@
 (define _rival-error (_enum '(ok = 0 invalid_input = -1 unsamplable = -2 misuse = -3) _int32))
 (define _execution-record (_list-struct _int32 _uint32 _double _uint32))
 
-(define _rival-strategy (_enum '(adaptive = 0 baseline = 1) _uint32))
+(define _rival-strategy (_enum '(adaptive = 0 baseline = 1 adaptive-early-exit = 2) _uint32))
 (define _rival-output-policy (_enum '(require_all = 0 allow_partial = 1) _uint32))
 (define _rival-disc-type (_enum '(bool = 0 f32 = 1 f64 = 2) _uint32))
 ;; Out-parameters are left unset on error, so accept any value here.
@@ -296,7 +294,7 @@
 (define-rival rival_machine_get_profiling (_fun _pointer -> _stdbool))
 
 (define _apply-fun
-  (_fun _pointer _pointer _size _pointer _uint32 _rival-output-policy _pointer _size -> _rival-error))
+  (_fun _pointer _pointer _size _pointer _rival-output-policy _pointer _size -> _rival-error))
 (define-rival rival_machine_apply_any_to_mpfr _apply-fun)
 (define-rival rival_machine_apply_f64_to_f64 _apply-fun)
 
@@ -382,7 +380,15 @@
                          (exprs)
                          (and/c (listof discretization/c)
                                 (lambda (discs) (= (length discs) (length exprs))))])
+         (#:early-exit? [early-exit? boolean?])
          [machine rival-machine?]))
+(define baseline-compile/c
+  (c:->i ([exprs list?] [vars (listof symbol?)]
+         [discs (exprs)
+                (and/c (listof discretization/c)
+                       (lambda (discs) (= (length discs) (length exprs))))])
+         [machine rival-machine?]))
+
 
 (define profile-key/c (or/c 'instructions 'iterations 'bumps 'executions 'summary))
 
@@ -470,8 +476,8 @@
                               discs))
      target]))
 
-(define (rival-compile exprs vars discs)
-  (compile-inner exprs vars discs 'adaptive 'rival-compile))
+(define (rival-compile exprs vars discs #:early-exit? [early-exit? #f])
+  (compile-inner exprs vars discs (if early-exit? 'adaptive-early-exit 'adaptive) 'rival-compile))
 
 (define (baseline-compile exprs vars discs)
   (compile-inner exprs vars discs 'baseline 'baseline-compile))
@@ -623,7 +629,6 @@
          (store-rival-input! machine i arg 'rival-apply))
        (rival_machine_apply_any_to_mpfr
         machine inputs n-args hints
-        (*rival-max-iterations*)
         (output-policy partial?)
         (rival-machine-out-buf machine)
         (length (rival-machine-discs machine))))))
@@ -648,7 +653,6 @@
                                             args
                                             n-args
                                             hints
-                                            (*rival-max-iterations*)
                                             (output-policy partial?)
                                             outs
                                             n-outs)

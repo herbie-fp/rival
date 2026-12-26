@@ -2,7 +2,7 @@
 //! Defines interval operators along with dispatch, bounds, and path reduction hooks
 use crate::eval::adjust::path_reduction;
 use crate::eval::macros::def_ops;
-use crate::eval::tricks::{AmplBounds, TrickContext, crosses_zero, get_slack};
+use crate::eval::tricks::{TrickContext, crosses_zero, get_slack};
 use crate::interval::Ival;
 
 def_ops! {
@@ -24,250 +24,197 @@ def_ops! {
         Pow2: {
             method: pow2_assign,
             bounds: |ctx, _out, inp| {
-                AmplBounds::new(ctx.logspan(inp) + 1, 0)
+                ctx.logspan(inp) + 1
             },
         },
         Fabs: {
             method: fabs_assign,
-            bounds: |_, _, _| AmplBounds::zero(),
+            bounds: |_, _, _| 0,
         },
 
         Neg: {
             method: neg_assign,
-            bounds: |_, _, _| AmplBounds::zero(),
+            bounds: |_, _, _| 0,
         },
 
         Sqrt: {
             method: sqrt_assign,
-            bounds: |ctx, _, inp| AmplBounds::new((ctx.logspan(inp) / 2).saturating_sub(1), 0),
+            bounds: |ctx, _, inp| (ctx.logspan(inp) / 2).saturating_sub(1),
         },
 
         Cbrt: {
             method: cbrt_assign,
-            bounds: |ctx, _, inp| AmplBounds::new(((2 * ctx.logspan(inp)) / 3).saturating_sub(1), 0),
+            bounds: |ctx, _, inp| ((2 * ctx.logspan(inp)) / 3).saturating_sub(1),
         },
 
         Exp: {
             method: exp_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) + ctx.logspan(out);
-                let lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(inp, true)
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) + ctx.logspan(out)
             },
         },
 
         Exp2: {
             method: exp2_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) + ctx.logspan(out);
-                let lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(inp, true)
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) + ctx.logspan(out)
             },
         },
 
         Expm1: {
             method: expm1_assign,
             bounds: |ctx, out, inp| {
-                let mx = ctx.maxlog(inp, false);
-                let upper = (1 + mx).max(1 + mx - ctx.minlog(out, false));
-                AmplBounds::new(upper, 0)
+                let mx = ctx.maxlog(inp);
+                (1 + mx).max(1 + mx - ctx.minlog(out))
             },
         },
 
         Log: {
             method: log_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.logspan(inp) - ctx.minlog(out, false) + 1;
-                let lower = if ctx.lower_bound_early_stopping {
-                    -ctx.maxlog(out, true)
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.logspan(inp) - ctx.minlog(out) + 1
             },
         },
 
         Log2: {
             method: log2_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.logspan(inp) - ctx.minlog(out, false) + 1;
-                let lower = if ctx.lower_bound_early_stopping {
-                    -ctx.maxlog(out, true)
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.logspan(inp) - ctx.minlog(out) + 1
             },
         },
 
         Log10: {
             method: log10_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.logspan(inp) - ctx.minlog(out, false) + 1;
-                let lower = if ctx.lower_bound_early_stopping {
-                    -ctx.maxlog(out, true)
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.logspan(inp) - ctx.minlog(out) + 1
             },
         },
 
         Log1p: {
             method: log1p_assign,
             bounds: |ctx, out, inp| {
-                let upper_base = ctx.maxlog(inp, false) - ctx.minlog(out, false);
+                let upper_base = ctx.maxlog(inp) - ctx.minlog(out);
                 let lo_neg = inp.lo.as_float().is_sign_negative();
                 let hi_neg = inp.hi.as_float().is_sign_negative();
                 let slack = if lo_neg || hi_neg { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
-                AmplBounds::new(upper_base + slack, 0)
+                upper_base + slack
             },
         },
 
         Logb: {
             method: logb_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Sin: {
             method: sin_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) - ctx.minlog(out, false);
-                let lower = if ctx.lower_bound_early_stopping {
-                    if ctx.maxlog(inp, false) >= 1 { -1 - ctx.maxlog(out, true) } else { 0 }
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) - ctx.minlog(out)
             },
         },
 
         Cos: {
             method: cos_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) - ctx.minlog(out, false)
-                    + ctx.maxlog(inp, false).min(0);
-                let lower = if ctx.lower_bound_early_stopping {
-                    -ctx.maxlog(out, true) - 2
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) - ctx.minlog(out)
+                    + ctx.maxlog(inp).min(0)
             },
         },
 
         Tan: {
             method: tan_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false)
-                    + ctx.maxlog(out, false).abs().max(ctx.minlog(out, false).abs())
+                ctx.maxlog(inp)
+                    + ctx.maxlog(out).abs().max(ctx.minlog(out).abs())
                     + ctx.logspan(out)
-                    + 1;
-                let lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(inp, true)
-                        + ctx
-                            .maxlog(out, true)
-                            .abs()
-                            .min(ctx.minlog(out, true).abs())
-                        - 1
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                    + 1
             },
         },
 
         Asin: {
             method: asin_assign,
             bounds: |ctx, out, _| {
-                let upper = if ctx.maxlog(out, false) >= 1 { get_slack(ctx.iteration, ctx.slack_unit) } else { 1 };
-                AmplBounds::new(upper, 0)
+                if ctx.maxlog(out) >= 1 { get_slack(ctx.iteration, ctx.slack_unit) } else { 1 }
             },
         },
 
         Acos: {
             method: acos_assign,
             bounds: |ctx, out, inp| {
-                let maxlog_inp = ctx.maxlog(inp, false);
+                let maxlog_inp = ctx.maxlog(inp);
                 let slack = if maxlog_inp >= 0 { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
-                let upper = maxlog_inp - ctx.minlog(out, false) + slack;
-                AmplBounds::new(upper, 0)
+                maxlog_inp - ctx.minlog(out) + slack
             },
         },
 
         Atan: {
             method: atan_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.logspan(inp)
-                    - ctx.minlog(inp, false).abs().min(ctx.maxlog(inp, false).abs())
-                    - ctx.minlog(out, false);
-                let lower = if ctx.lower_bound_early_stopping {
-                    - (ctx.minlog(inp, true).abs().max(ctx.maxlog(inp, true).abs()))
-                        - ctx.maxlog(out, true)
-                        - 2
-                } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.logspan(inp)
+                    - ctx.minlog(inp).abs().min(ctx.maxlog(inp).abs())
+                    - ctx.minlog(out)
             },
         },
 
         Sinh: {
             method: sinh_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) + ctx.logspan(out) - ctx.minlog(inp, false).min(0);
-                let lower = if ctx.lower_bound_early_stopping { ctx.minlog(inp, true).max(0) } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) + ctx.logspan(out) - ctx.minlog(inp).min(0)
             },
         },
 
         Cosh: {
             method: cosh_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.maxlog(inp, false) + ctx.logspan(out) + ctx.maxlog(inp, false).min(0);
-                let lower = if ctx.lower_bound_early_stopping { (ctx.minlog(inp, true) - 1).max(0) } else { 0 };
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) + ctx.logspan(out) + ctx.maxlog(inp).min(0)
             },
         },
 
         Tanh: {
             method: tanh_assign,
             bounds: |ctx, out, inp| {
-                let upper = ctx.logspan(out) + ctx.logspan(inp);
-                AmplBounds::new(upper, 0)
+                ctx.logspan(out) + ctx.logspan(inp)
             },
         },
 
         Asinh: {
             method: asinh_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Acosh: {
             method: acosh_assign,
             bounds: |ctx, out, _| {
-                let z_exp = ctx.minlog(out, false);
-                let upper = if z_exp < 2 { get_slack(ctx.iteration, ctx.slack_unit) - z_exp } else { 0 };
-                AmplBounds::new(upper, 0)
+                let z_exp = ctx.minlog(out);
+                if z_exp < 2 { get_slack(ctx.iteration, ctx.slack_unit) - z_exp } else { 0 }
             },
         },
 
         Atanh: {
             method: atanh_assign,
             bounds: |ctx, _out, inp| {
-                let upper = if ctx.maxlog(inp, false) >= 1 { get_slack(ctx.iteration, ctx.slack_unit) } else { 1 };
-                AmplBounds::new(upper, 0)
+                if ctx.maxlog(inp) >= 1 { get_slack(ctx.iteration, ctx.slack_unit) } else { 1 }
             },
         },
 
         Erf: {
             method: erf_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Erfc: {
             method: erfc_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Lgamma: {
             method: lgamma_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Tgamma: {
             method: tgamma_assign,
-            bounds: |ctx, _, _| AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0),
+            bounds: |ctx, _, _| get_slack(ctx.iteration, ctx.slack_unit),
         },
 
         Rint: {
@@ -297,18 +244,18 @@ def_ops! {
 
         Not: {
             method: not_assign,
-            bounds: |_, _, _| AmplBounds::zero(),
+            bounds: |_, _, _| 0,
             path_reduce: path_reduction::not_op_path_reduce,
         },
 
         Error: {
             method: error_assign,
-            bounds: |_, _, _| AmplBounds::zero(),
+            bounds: |_, _, _| 0,
         },
 
         Assert: {
             method: assert_assign,
-            bounds: |_, _, _| AmplBounds::zero(),
+            bounds: |_, _, _| 0,
         },
     },
 
@@ -317,9 +264,7 @@ def_ops! {
             method: cosu_assign,
             bounds: |ctx, param, out, inp| {
                 let n_log = param as i64;
-                let upper = ctx.maxlog(inp, false) - n_log - ctx.minlog(out, false) + 2;
-                let lower = 0;
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) - n_log - ctx.minlog(out) + 2
             },
         },
 
@@ -327,9 +272,7 @@ def_ops! {
             method: sinu_assign,
             bounds: |ctx, param, out, inp| {
                 let n_log = param as i64;
-                let upper = ctx.maxlog(inp, false) - n_log - ctx.minlog(out, false) + 2;
-                let lower = 0;
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) - n_log - ctx.minlog(out) + 2
             },
         },
 
@@ -337,10 +280,8 @@ def_ops! {
             method: tanu_assign,
             bounds: |ctx, param, out, inp| {
                 let n_log = param as i64;
-                let upper = ctx.maxlog(inp, false) - n_log
-                    + ctx.maxlog(out, false).abs().max(ctx.minlog(out, false).abs()) + 3;
-                let lower = 0;
-                AmplBounds::new(upper, lower)
+                ctx.maxlog(inp) - n_log
+                    + ctx.maxlog(out).abs().max(ctx.minlog(out).abs()) + 3
             },
         },
     },
@@ -349,12 +290,11 @@ def_ops! {
         Pow: {
             method: pow_assign,
             bounds: |ctx, out, x, y| {
-                let maxlog_y = ctx.maxlog(y, false);
-                let minlog_y_less = ctx.minlog(y, true);
+                let maxlog_y = ctx.maxlog(y);
                 let logspan_x = ctx.logspan(x);
                 let logspan_out = ctx.logspan(out);
-                let maxlog_x = ctx.maxlog(x, false);
-                let minlog_x = ctx.minlog(x, false);
+                let maxlog_x = ctx.maxlog(x);
+                let minlog_x = ctx.minlog(x);
                 // Slack adjustments
                 let y_slack = if crosses_zero(out) && x.lo.as_float().is_sign_negative() { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
                 let x_slack = if out.lo.as_float().is_zero() { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
@@ -368,94 +308,72 @@ def_ops! {
                 let upper_y_base = maxlog_y + span_x_mag + logspan_out + y_slack;
                 let upper_y = upper_y_base.max(y_slack);
 
-                // Lower bounds
-                let lower_x = if ctx.lower_bound_early_stopping { minlog_y_less } else { 0 };
-                let min_abs_span = abs_maxlog_x.min(abs_minlog_x);
-                let lower_y = if ctx.lower_bound_early_stopping {
-                    if min_abs_span == 0 { 0 } else { minlog_y_less }
-                } else { 0 };
-
-                (AmplBounds::new(upper_x, lower_x), AmplBounds::new(upper_y, lower_y))
+                (upper_x, upper_y)
             },
         },
 
         Fdim: {
             method: fdim_assign,
             bounds: |ctx, out, x, y| {
-                let output_min = ctx.minlog(out, false);
-                let lhs_upper = ctx.maxlog(x, false) - output_min;
-                let rhs_upper = ctx.maxlog(y, false) - output_min;
-                let lhs_lower = if ctx.lower_bound_early_stopping { ctx.minlog(x, true) - ctx.maxlog(out, true) } else { 0 };
-                let rhs_lower = if ctx.lower_bound_early_stopping { ctx.minlog(y, true) - ctx.maxlog(out, true) } else { 0 };
-                (AmplBounds::new(lhs_upper, lhs_lower), AmplBounds::new(rhs_upper, rhs_lower))
+                let output_min = ctx.minlog(out);
+                let lhs_upper = ctx.maxlog(x) - output_min;
+                let rhs_upper = ctx.maxlog(y) - output_min;
+                (lhs_upper, rhs_upper)
             },
         },
 
         Hypot: {
             method: hypot_assign,
             bounds: |ctx, _, _, _| {
-                let bounds = AmplBounds::new(get_slack(ctx.iteration, ctx.slack_unit), 0);
+                let bounds = get_slack(ctx.iteration, ctx.slack_unit);
                 (bounds, bounds)
             },
         },
         Add: {
             method: add_assign,
             bounds: |ctx, out, lhs, rhs| {
-                let output_min = ctx.minlog(out, false);
-                let lhs_upper = ctx.maxlog(lhs, false) - output_min;
-                let rhs_upper = ctx.maxlog(rhs, false) - output_min;
-                let lhs_lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(lhs, true) - ctx.maxlog(out, true)
-                } else { 0 };
-                let rhs_lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(rhs, true) - ctx.maxlog(out, true)
-                } else { 0 };
-                (AmplBounds::new(lhs_upper, lhs_lower), AmplBounds::new(rhs_upper, rhs_lower))
+                let output_min = ctx.minlog(out);
+                let lhs_upper = ctx.maxlog(lhs) - output_min;
+                let rhs_upper = ctx.maxlog(rhs) - output_min;
+                (lhs_upper, rhs_upper)
             },
         },
 
         Sub: {
             method: sub_assign,
             bounds: |ctx, out, lhs, rhs| {
-                let output_min = ctx.minlog(out, false);
-                let lhs_upper = ctx.maxlog(lhs, false) - output_min;
-                let rhs_upper = ctx.maxlog(rhs, false) - output_min;
-                let lhs_lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(lhs, true) - ctx.maxlog(out, true)
-                } else { 0 };
-                let rhs_lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(rhs, true) - ctx.maxlog(out, true)
-                } else { 0 };
-                (AmplBounds::new(lhs_upper, lhs_lower), AmplBounds::new(rhs_upper, rhs_lower))
+                let output_min = ctx.minlog(out);
+                let lhs_upper = ctx.maxlog(lhs) - output_min;
+                let rhs_upper = ctx.maxlog(rhs) - output_min;
+                (lhs_upper, rhs_upper)
             },
         },
 
         Mul: {
             method: mul_assign,
             bounds: |ctx, _, lhs, rhs| {
-                (AmplBounds::new(ctx.logspan(rhs), 0),
-                 AmplBounds::new(ctx.logspan(lhs), 0))
+                (ctx.logspan(rhs), ctx.logspan(lhs))
             },
         },
 
         Div: {
             method: div_assign,
             bounds: |ctx, _, lhs, rhs| {
-                let lhs_bounds = AmplBounds::new(ctx.logspan(rhs), 0);
-                let rhs_bounds = AmplBounds::new(ctx.logspan(lhs) + 2 * ctx.logspan(rhs), 0);
+                let lhs_bounds = ctx.logspan(rhs);
+                let rhs_bounds = ctx.logspan(lhs) + 2 * ctx.logspan(rhs);
                 (lhs_bounds, rhs_bounds)
             },
         },
 
         And: {
             method: and_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _| (0, 0),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
         Or: {
             method: or_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _| (0, 0),
             path_reduce: path_reduction::bool_op_path_reduce,
         },
 
@@ -497,7 +415,7 @@ def_ops! {
 
         Fmin: {
             method: fmin_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _| (0, 0),
             path_reduce: |machine, idx, mark| {
                 path_reduction::minmax_path_reduce(machine, idx, mark, false)
             },
@@ -505,7 +423,7 @@ def_ops! {
 
         Fmax: {
             method: fmax_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _| (0, 0),
             path_reduce: |machine, idx, mark| {
                 path_reduction::minmax_path_reduce(machine, idx, mark, true)
             },
@@ -513,21 +431,16 @@ def_ops! {
 
         Copysign: {
             method: copysign_assign,
-            bounds: |_, _, _, _| (AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _| (0, 0),
         },
 
         Atan2: {
             method: atan2_assign,
             bounds: |ctx, out, y, x| {
-                let upper = ctx.maxlog(x, false) + ctx.maxlog(y, false)
-                    - 2 * ctx.minlog(x, false).min(ctx.minlog(y, false))
-                    - ctx.minlog(out, false);
-                let lower = if ctx.lower_bound_early_stopping {
-                    ctx.minlog(x, true) + ctx.minlog(y, true)
-                        - 2 * ctx.maxlog(x, true).max(ctx.maxlog(y, true))
-                        - ctx.maxlog(out, true)
-                } else { 0 };
-                (AmplBounds::new(upper, lower), AmplBounds::new(upper, lower))
+                let upper = ctx.maxlog(x) + ctx.maxlog(y)
+                    - 2 * ctx.minlog(x).min(ctx.minlog(y))
+                    - ctx.minlog(out);
+                (upper, upper)
             },
         },
 
@@ -535,9 +448,9 @@ def_ops! {
             method: fmod_assign,
             bounds: |ctx, out, x, y| {
                 let slack = if crosses_zero(y) { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
-                let upper_x = ctx.maxlog(x, false) - ctx.minlog(out, false);
+                let upper_x = ctx.maxlog(x) - ctx.minlog(out);
                 let upper_y = upper_x + slack;
-                (AmplBounds::new(upper_x, 0), AmplBounds::new(upper_y, 0))
+                (upper_x, upper_y)
             },
         },
 
@@ -545,9 +458,9 @@ def_ops! {
             method: remainder_assign,
             bounds: |ctx, out, x, y| {
                 let slack = if crosses_zero(y) { get_slack(ctx.iteration, ctx.slack_unit) } else { 0 };
-                let upper_x = ctx.maxlog(x, false) - ctx.minlog(out, false);
+                let upper_x = ctx.maxlog(x) - ctx.minlog(out);
                 let upper_y = upper_x + slack;
-                (AmplBounds::new(upper_x, 0), AmplBounds::new(upper_y, 0))
+                (upper_x, upper_y)
             },
         },
     },
@@ -556,35 +469,33 @@ def_ops! {
         Fma: {
             method: fma_assign,
             bounds: |ctx, out, a, b, _c| {
-                (AmplBounds::new(ctx.logspan(b) + ctx.logspan(out), 0),
-                 AmplBounds::new(ctx.logspan(a) + ctx.logspan(out), 0),
-                 AmplBounds::new(ctx.logspan(out), 0))
+                (ctx.logspan(b) + ctx.logspan(out),
+                 ctx.logspan(a) + ctx.logspan(out),
+                 ctx.logspan(out))
             },
         },
 
         If: {
             method: if_assign,
-            bounds: |_, _, _, _, _| (AmplBounds::zero(), AmplBounds::zero(), AmplBounds::zero()),
+            bounds: |_, _, _, _, _| (0, 0, 0),
             path_reduce: path_reduction::if_op_path_reduce,
         },
     },
 }
 
-fn comparison_bounds(ctx: &TrickContext, output: &Ival) -> (AmplBounds, AmplBounds) {
+fn comparison_bounds(ctx: &TrickContext, output: &Ival) -> (i64, i64) {
     if output.lo.as_float() == output.hi.as_float() {
-        return (AmplBounds::zero(), AmplBounds::zero());
+        return (0, 0);
     }
 
     let slack = get_slack(ctx.iteration, ctx.slack_unit);
-    let bounds = AmplBounds::new(slack, 0);
-    (bounds, bounds)
+    (slack, slack)
 }
 
-fn rounding_bounds(ctx: &TrickContext, output: &Ival) -> AmplBounds {
-    let upper = if output.lo.as_float() == output.hi.as_float() {
+fn rounding_bounds(ctx: &TrickContext, output: &Ival) -> i64 {
+    if output.lo.as_float() == output.hi.as_float() {
         0
     } else {
         get_slack(ctx.iteration, ctx.slack_unit)
-    };
-    AmplBounds::new(upper, 0)
+    }
 }

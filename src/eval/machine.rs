@@ -73,7 +73,6 @@ pub struct Machine<D: Discretization> {
     pub(crate) strategy: Strategy,
     pub(crate) max_precision: u32,
     pub(crate) min_precision: u32,
-    pub(crate) lower_bound_early_stopping: bool,
     pub(crate) slack_unit: i64,
     pub(crate) bumps_activated: bool,
 }
@@ -99,6 +98,8 @@ pub enum Hint {
 pub enum Strategy {
     /// Tune each instruction's precision separately on every iteration.
     Adaptive,
+    /// Stop before trying a tuned precision at the maximum.
+    AdaptiveEarlyExit,
     /// Use a single global precision for all instructions, doubling it each
     /// iteration. This is simpler but less efficient than
     /// [`Strategy::Adaptive`].
@@ -214,7 +215,7 @@ impl<D: Discretization> MachineBuilder<D> {
 
         let mut best_known_precisions = vec![0u32; instruction_count];
         let initial_precisions = match self.strategy {
-            Strategy::Adaptive => make_initial_precisions(
+            Strategy::Adaptive | Strategy::AdaptiveEarlyExit => make_initial_precisions(
                 &instructions,
                 &program.outputs,
                 &self.disc,
@@ -254,7 +255,6 @@ impl<D: Discretization> MachineBuilder<D> {
             strategy: self.strategy,
             max_precision: self.max_precision,
             min_precision: self.min_precision,
-            lower_bound_early_stopping: false,
             slack_unit: self.slack_unit,
             bumps_activated: false,
             profiler: Profiler::with_capacity(self.profile_capacity),

@@ -8,6 +8,7 @@ use rug::float::{prec_max, prec_min};
 pub enum RivalStrategy {
     Adaptive = 0,
     Baseline = 1,
+    AdaptiveEarlyExit = 2,
 }
 
 pub struct RivalMachineOptions {
@@ -121,6 +122,7 @@ pub unsafe extern "C" fn rival_machine_options_set_strategy(
         options.strategy = Some(match RivalStrategy::try_from(strategy)? {
             RivalStrategy::Adaptive => Strategy::Adaptive,
             RivalStrategy::Baseline => Strategy::Baseline,
+            RivalStrategy::AdaptiveEarlyExit => Strategy::AdaptiveEarlyExit,
         });
         Ok(())
     })

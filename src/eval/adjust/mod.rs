@@ -119,7 +119,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     };
     let first_tuning_pass = machine.iteration == 1;
 
-    let mut vprecs_max = vec![0u32; instruction_count];
+    let mut vprecs = vec![0u32; instruction_count];
     let mut work_repeats = vec![true; instruction_count];
     mark_dependencies(machine, hints, &mut work_repeats);
 
@@ -128,19 +128,12 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
     let slack = slack_bits(machine.iteration, machine.slack_unit);
     for (&root, &boundary_issue) in machine.outputs.iter().zip(machine.output_distance.iter()) {
         if boundary_issue {
-            vprecs_max[root] = vprecs_max[root].max(slack);
+            vprecs[root] = vprecs[root].max(slack);
         }
     }
 
     // Step 2: Precision tuning.
-    let mut vprecs_min = vec![0u32; instruction_count];
-    if precision_tuning(
-        machine,
-        hints,
-        &work_repeats,
-        &mut vprecs_max,
-        &mut vprecs_min,
-    ) {
+    if precision_tuning(machine, hints, &work_repeats, &mut vprecs) {
         return true;
     }
 
@@ -149,7 +142,7 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine,
         hints,
         &mut work_repeats,
-        &vprecs_max,
+        &vprecs,
         first_tuning_pass,
     );
 
@@ -159,33 +152,27 @@ fn backward_pass<D: Discretization>(machine: &mut Machine<D>, hints: &[Hint]) ->
         machine.bumps = machine.bumps.saturating_add(1);
         machine.bumps_activated = true;
         // Reset and recalculate precisions for bumps mode.
-        vprecs_max.fill(0);
+        vprecs.fill(0);
         work_repeats.fill(true);
         mark_dependencies(machine, hints, &mut work_repeats);
-        if precision_tuning(
-            machine,
-            hints,
-            &work_repeats,
-            &mut vprecs_max,
-            &mut vprecs_min,
-        ) {
+        if precision_tuning(machine, hints, &work_repeats, &mut vprecs) {
             return true;
         }
         any_reevaluation = update_repeats(
             machine,
             hints,
             &mut work_repeats,
-            &vprecs_max,
+            &vprecs,
             first_tuning_pass,
         );
         if !any_reevaluation {
-            work_repeats.fill(true);
+            return true;
         }
     }
 
     // Step 5: Update machine state.
     machine.repeats.copy_from_slice(&work_repeats);
-    machine.precisions.copy_from_slice(&vprecs_max);
+    machine.precisions.copy_from_slice(&vprecs);
 
     if profiling && let Some(t0) = start_time {
         let dt_ms = t0.elapsed().as_secs_f64() * 1000.0;

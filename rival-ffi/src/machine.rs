@@ -244,7 +244,6 @@ pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
     args: *const RivalInput,
     n_args: usize,
     hints: *const RivalHints,
-    max_iterations: u32,
     policy: OutputPolicyCode,
     out: *mut mpfr_srcptr,
     n_out: usize,
@@ -267,7 +266,6 @@ pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
         let outputs = machine.machine.apply(
             &machine.input_buffer,
             hints,
-            max_iterations as usize,
             policy,
         )?;
         write_outputs(machine, &outputs, out);
@@ -281,7 +279,6 @@ pub unsafe extern "C" fn rival_machine_apply_f64_to_f64(
     args: *const f64,
     n_args: usize,
     hints: *const RivalHints,
-    max_iterations: u32,
     policy: OutputPolicyCode,
     out: *mut f64,
     n_out: usize,
@@ -304,7 +301,6 @@ pub unsafe extern "C" fn rival_machine_apply_f64_to_f64(
         let outputs = machine.machine.apply(
             &machine.input_buffer,
             hints,
-            max_iterations as usize,
             policy,
         )?;
         write_f64_outputs(&outputs, machine.machine.discretization(), out);

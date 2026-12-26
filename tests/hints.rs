@@ -56,10 +56,10 @@ fn reused_alias_refines_the_selected_branch() {
 
         // An unrelated call changes the registers that the hinted call skips.
         let unrelated = [Input::from(false), 1.into(), stale.into()];
-        machine.apply(&unrelated, None, 5, policy).unwrap();
+        machine.apply(&unrelated, None, policy).unwrap();
 
         let point = [Input::from(true), near.clone().into(), other.into()];
-        let result = machine.apply(&point, Some(&hints), 5, policy).unwrap();
+        let result = machine.apply(&point, Some(&hints), policy).unwrap();
         assert_eq!(result[0].lo().to_f64(), 1.0 + f64::EPSILON);
     }
 }
@@ -80,7 +80,7 @@ fn reused_hints_preserve_assertion_failures() {
         .unwrap();
     assert_eq!(reused.lo(), &1);
     assert!(matches!(
-        machine.apply(&[false.into()], Some(&hints), 5, policy),
+        machine.apply(&[false.into()], Some(&hints), policy),
         Err(rival::RivalError::InvalidInput)
     ));
 }
@@ -113,7 +113,7 @@ fn alias_does_not_raise_precision_of_an_independent_output() {
         "1.000000000000000111022302462516".into(),
         "1/3".into(),
     ];
-    let result = machine.apply(&point, Some(&hints), 5, policy).unwrap();
+    let result = machine.apply(&point, Some(&hints), policy).unwrap();
     assert_eq!(result[0].lo().to_f64(), 1.0 + f64::EPSILON);
     assert_eq!(result[1].lo().to_f64(), (1.0_f64 / 3.0).sqrt());
 }

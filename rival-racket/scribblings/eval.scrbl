@@ -125,7 +125,8 @@ real expression using @racket[rival-compile].
   (rival-compile
     [exprs (listof rival-expr?)]
     [vars (listof symbol?)]
-    [discretizations (listof discretization)])
+    [discretizations (listof discretization)]
+    [#:early-exit? early-exit? boolean? #f])
   rival-machine?]{
 @racket[exprs] is a list of real-number expressions, using the grammar described above.
 @racket[vars] is a list of the free variables of these expressions.
@@ -135,6 +136,9 @@ An empty @racket[vars] list can be provided if the expressions have no free vari
 Returns a @racket[rival-machine?], an opaque type that can be passed to
   @racket[rival-apply] to evaluate the compiled real expression
   on a specific point.
+With @racket[#:early-exit? #t], Rival raises @racket[exn:rival:unsamplable]
+when it would need to try @racket[*rival-max-precision*] bits, even if
+evaluation at that precision might succeed.
 }
 
 Internally, @racket[rival-compile] translates the @racket[exprs]
@@ -233,20 +237,12 @@ fairly-sophisticated process that can execute different operations in
 different precisions to maximize performance. Caching avoids
 re-executing instructions whose precision needs haven't changed.
 
-@deftogether[(
-  @defparam[*rival-max-precision* precision natural? #:value 10000]
-  @defparam[*rival-max-iterations* iterations natural? #:value 5]
-)]
+@defparam[*rival-max-precision* precision natural? #:value 10000]
 
-Sets the maximum precision used by Rival internally and the maximum
-iterations performed by Rival before raising the
-@racket[exn:rival:unsamplable] error. Note that Rival will stop at
-whichever of @racket[*rival-max-precision*] or
-@racket[*rival-max-iterations*] is hit first. For example, Rival may
-execute the maximum number of iterations before reaching the maximum
-precision, or choose to use a precision over the maximum before
-reaching the maximum number of iterations. The default values are
-likely sufficient for most use cases.
+Sets the maximum precision used by Rival internally. If Rival cannot
+increase precision enough to determine the result, it raises the
+@racket[exn:rival:unsamplable] error. The default value is likely
+sufficient for most use cases.
 
 @defproc[
   (rival-analyze
