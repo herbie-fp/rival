@@ -1,13 +1,13 @@
-use crate::discretization::{RivalDiscType, RivalDiscretization};
+use crate::discretization::{RivalDiscType, RivalDiscretization, RivalDiscretizationCode};
 use crate::expr::{RivalExpr, RivalExprBuilder};
 use crate::options::RivalMachineOptions;
 use crate::profile::InstructionNames;
 use crate::{
-    c_slice, c_slice_mut, mpfr_srcptr, status, DiscTypeCode, OutputPolicyCode, RivalError,
+    c_slice, c_slice_mut, mpfr_srcptr, status, OutputPolicyCode, RivalError,
 };
 use gmp_mpfr_sys::mpfr;
 use num_enum::TryFromPrimitive;
-use rival::{Discretization, Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy};
+use rival::{Hint, Input, InputRange, Ival, Machine, MachineBuilder, OutputPolicy};
 use rug::{Assign, Float, Rational};
 use std::ffi::{c_char, CStr};
 
@@ -168,12 +168,15 @@ fn write_f64_outputs(outputs: &[Ival], disc: &RivalDiscretization, out: &mut [f6
 pub unsafe extern "C" fn rival_machine_new(
     builder: *const RivalExprBuilder,
     expr_handles: *const RivalExpr,
-    types: *const DiscTypeCode,
+    types: *const RivalDiscretizationCode,
     n_exprs: usize,
     options: *const RivalMachineOptions,
     out: *mut *mut RivalMachine,
 ) -> RivalError {
     status(|| {
+        if n_exprs == 0 {
+            return Err(RivalError::Misuse);
+        }
         let builder = unsafe { builder.as_ref() }.ok_or(RivalError::Misuse)?;
         let out = unsafe { out.as_mut() }.ok_or(RivalError::Misuse)?;
         let handles = unsafe { c_slice(expr_handles, n_exprs)? };
@@ -183,7 +186,8 @@ pub unsafe extern "C" fn rival_machine_new(
 
         let types = types
             .iter()
-            .map(|&code| RivalDiscType::try_from(code))
+            .copied()
+            .map(RivalDiscType::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         let outputs = builder.outputs(handles).ok_or(RivalError::Misuse)?;
 
@@ -236,8 +240,7 @@ pub unsafe extern "C" fn rival_machine_expr_count(machine: *const RivalMachine) 
     unsafe { machine.as_ref() }.map_or(0, |machine| machine.n_exprs)
 }
 
-/// Apply typed point values. Text inputs are parsed by Rust at each
-/// instruction's working precision.
+/// Apply typed point values. Numeric text is parsed when the input is loaded.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rival_machine_apply_any_to_mpfr(
     machine: *mut RivalMachine,

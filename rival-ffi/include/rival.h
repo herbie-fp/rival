@@ -37,17 +37,32 @@ enum RivalAnalysis
 typedef uint32_t RivalAnalysis;
 #endif // __cplusplus
 
-enum RivalDiscType
+enum RivalFormat
 #ifdef __cplusplus
   : uint32_t
 #endif // __cplusplus
  {
-    RIVAL_DISC_TYPE_BOOL = 0,
-    RIVAL_DISC_TYPE_F32 = 1,
-    RIVAL_DISC_TYPE_F64 = 2,
+    RIVAL_FORMAT_BOOL = 0,
+    RIVAL_FORMAT_F32 = 1,
+    RIVAL_FORMAT_F64 = 2,
 };
 #ifndef __cplusplus
-typedef uint32_t RivalDiscType;
+typedef uint32_t RivalFormat;
+#endif // __cplusplus
+
+enum RivalRounding
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+    RIVAL_ROUNDING_NEAREST = 0,
+    RIVAL_ROUNDING_UP = 1,
+    RIVAL_ROUNDING_DOWN = 2,
+    RIVAL_ROUNDING_TOWARD_ZERO = 3,
+    RIVAL_ROUNDING_AWAY_ZERO = 4,
+};
+#ifndef __cplusplus
+typedef uint32_t RivalRounding;
 #endif // __cplusplus
 
 enum RivalUnaryOp
@@ -206,6 +221,11 @@ typedef struct RivalMachineOptions RivalMachineOptions;
 typedef uint32_t RivalExpr;
 
 typedef struct {
+    uint32_t format;
+    uint32_t rounding;
+} RivalDiscretizationCode;
+
+typedef struct {
     int64_t numerator;
     uint64_t denominator;
 } RivalRational;
@@ -248,6 +268,12 @@ RivalExpr rival_expr_var(RivalExprBuilder *builder, const char *name);
 
 RivalExpr rival_expr_f64(RivalExprBuilder *builder, double value);
 
+/**
+ * Build a real literal using the runtime numeric parser. Invalid text
+ * returns RIVAL_EXPR_INVALID.
+ */
+RivalExpr rival_expr_text(RivalExprBuilder *builder, const char *value);
+
 RivalExpr rival_expr_bigint(RivalExprBuilder *builder, const char *value);
 
 RivalExpr rival_expr_bigrational(RivalExprBuilder *builder,
@@ -280,7 +306,7 @@ RivalExpr rival_expr_ternary(RivalExprBuilder *builder,
 
 RivalError rival_machine_new(const RivalExprBuilder *builder,
                              const RivalExpr *expr_handles,
-                             const RivalDiscType *types,
+                             const RivalDiscretizationCode *types,
                              size_t n_exprs,
                              const RivalMachineOptions *options,
                              RivalMachine **out);
@@ -296,8 +322,7 @@ size_t rival_machine_var_count(const RivalMachine *machine);
 size_t rival_machine_expr_count(const RivalMachine *machine);
 
 /**
- * Apply typed point values. Text inputs are parsed by Rust at each
- * instruction's working precision.
+ * Apply typed point values. Numeric text is parsed when the input is loaded.
  */
 RivalError rival_machine_apply_any_to_mpfr(RivalMachine *machine,
                                            const RivalInput *args,
@@ -333,6 +358,10 @@ RivalError rival_machine_options_new(RivalMachineOptions **out);
 
 void rival_machine_options_free(RivalMachineOptions *options);
 
+/**
+ * Override the target precision. By default, the target is the maximum
+ * precision of the selected output formats.
+ */
 RivalError rival_machine_options_set_target_precision(RivalMachineOptions *options,
                                                       uint32_t precision);
 

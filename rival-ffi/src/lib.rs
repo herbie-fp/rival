@@ -38,7 +38,6 @@ pub type UnaryOpCode = u32;
 pub type UnaryParamOpCode = u32;
 pub type BinaryOpCode = u32;
 pub type TernaryOpCode = u32;
-pub type DiscTypeCode = u32;
 pub type StrategyCode = u32;
 pub type OutputPolicyCode = u32;
 

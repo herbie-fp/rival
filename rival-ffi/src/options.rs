@@ -12,7 +12,7 @@ pub enum RivalStrategy {
 }
 
 pub struct RivalMachineOptions {
-    target_precision: u32,
+    target_precision: Option<u32>,
     max_precision: Option<u32>,
     profile_capacity: Option<usize>,
     strategy: Option<Strategy>,
@@ -21,7 +21,7 @@ pub struct RivalMachineOptions {
 impl Default for RivalMachineOptions {
     fn default() -> Self {
         Self {
-            target_precision: f64::MANTISSA_DIGITS,
+            target_precision: None,
             max_precision: None,
             profile_capacity: None,
             strategy: None,
@@ -30,7 +30,7 @@ impl Default for RivalMachineOptions {
 }
 
 impl RivalMachineOptions {
-    pub(crate) fn target_precision(&self) -> u32 {
+    pub(crate) fn target_precision(&self) -> Option<u32> {
         self.target_precision
     }
 
@@ -76,6 +76,8 @@ pub unsafe extern "C" fn rival_machine_options_free(options: *mut RivalMachineOp
     }
 }
 
+/// Override the target precision. By default, the target is the maximum
+/// precision of the selected output formats.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rival_machine_options_set_target_precision(
     options: *mut RivalMachineOptions,
@@ -83,7 +85,7 @@ pub unsafe extern "C" fn rival_machine_options_set_target_precision(
 ) -> RivalError {
     status(|| {
         let options = unsafe { options.as_mut() }.ok_or(RivalError::Misuse)?;
-        options.target_precision = checked_precision(precision)?;
+        options.target_precision = Some(checked_precision(precision)?);
         Ok(())
     })
 }

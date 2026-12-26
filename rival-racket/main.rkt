@@ -238,7 +238,9 @@
 
 (define _rival-strategy (_enum '(adaptive = 0 baseline = 1 adaptive-early-exit = 2) _uint32))
 (define _rival-output-policy (_enum '(require_all = 0 allow_partial = 1) _uint32))
-(define _rival-disc-type (_enum '(bool = 0 f32 = 1 f64 = 2) _uint32))
+(define _rival-format (_enum '(bool = 0 f32 = 1 f64 = 2) _uint32))
+(define _rival-rounding (_enum '(nearest = 0 up = 1 down = 2 toward_zero = 3 away_zero = 4) _uint32))
+(define-cstruct _rival-discretization-code ([format _rival-format] [rounding _rival-rounding]))
 ;; Out-parameters are left unset on error, so accept any value here.
 (define _rival-analysis (_enum '(valid = 0 maybe_invalid = 1 invalid = 2) _uint32 #:unknown values))
 
@@ -278,7 +280,7 @@
 (define-rival rival_machine_new
               (_fun _pointer
                     (handles : (_list i _uint32))
-                    (types : (_list i _rival-disc-type))
+                    (types : (_list i _rival-discretization-code))
                     (_size = (length handles))
                     _pointer
                     (out : (_ptr o _pointer))
@@ -514,7 +516,11 @@
                   (lambda ()
                     (define compile-expr (make-expr-compiler builder who))
                     (define expr-handles (map compile-expr exprs))
-                    (rival_machine_new builder expr-handles (map discretization-type discs) options))
+                    (rival_machine_new builder expr-handles
+                                       (map (lambda (d) (make-rival-discretization-code
+                                                        (discretization-type d) 'nearest))
+                                            discs)
+                                       options))
                   (lambda ()
                     (rival_expr_builder_free builder)
                     (rival_machine_options_free options))))

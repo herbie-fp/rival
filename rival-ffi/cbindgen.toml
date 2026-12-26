@@ -10,7 +10,9 @@ sys_includes = ["stdbool.h", "stddef.h", "stdint.h", "mpfr.h"]
 
 [export]
 include = [
-    "RivalDiscType",
+    "RivalFormat",
+    "RivalRounding",
+    "RivalDiscretizationCode",
     "RivalUnaryOp",
     "RivalUnaryParamOp",
     "RivalBinaryOp",
@@ -25,7 +27,6 @@ exclude = [
     "UnaryParamOpCode",
     "BinaryOpCode",
     "TernaryOpCode",
-    "DiscTypeCode",
     "StrategyCode",
     "OutputPolicyCode",
     "mpfr_srcptr",
@@ -37,7 +38,6 @@ exclude = [
 "UnaryParamOpCode" = "RivalUnaryParamOp"
 "BinaryOpCode" = "RivalBinaryOp"
 "TernaryOpCode" = "RivalTernaryOp"
-"DiscTypeCode" = "RivalDiscType"
 "StrategyCode" = "RivalStrategy"
 "OutputPolicyCode" = "RivalOutputPolicy"
 
