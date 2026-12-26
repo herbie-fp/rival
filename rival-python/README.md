@@ -1,9 +1,9 @@
-# Rival 3 for Python
+# Rival for Python
 
 Build typed symbolic expressions and evaluate them with correctly rounded outputs:
 
 ```python
-import rival3 as r
+import rival as r
 
 with r.machine() as m:
     x = m.real_var("x")
@@ -28,7 +28,6 @@ Inputs are supplied positionally in the order `speed`, then `time`.
 ## Machines and outputs
 
 This API replaces the previous string-based `Expr`, `Var`, and `compile` API.
-The import name remains `rival3`.
 
 `r.machine()` initially creates only a Python object. The first
 `m.add(...)` compiles a native evaluator; every subsequent addition recompiles

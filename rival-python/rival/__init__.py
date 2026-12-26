@@ -1,6 +1,6 @@
-"""Python bindings for the Rival 3 f64 evaluator."""
+"""Python bindings for the Rival f64 evaluator."""
 
-from ._rival3 import (
+from ._rival import (
     ABIError,
     InvalidInputError,
     MisuseError,

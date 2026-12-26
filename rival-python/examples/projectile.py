@@ -1,6 +1,6 @@
 """A small projectile model built from typed Rival expressions."""
 
-import rival3 as r
+import rival as r
 
 
 with r.machine() as model:

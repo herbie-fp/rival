@@ -2,8 +2,8 @@ target/
 __pycache__/
 *.py[cod]
 *.egg-info/
-rival3-python/build/
-rival3-python/dist/
+rival-python/build/
+rival-python/dist/
 dump-rival/
 .DS_Store
 *.zo
@@ -11,6 +11,7 @@ dump-rival/
 profile.json
 report/
 rival/
+!rival-python/rival/
 rival-racket/doc/
 rival-racket/private/native/
 infra/points.json

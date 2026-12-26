@@ -111,7 +111,7 @@ def ite(condition, then, otherwise):
 
 
 # Function names and their logical signatures. Native operation mapping lives in
-# _rival3, so constructing an expression does not allocate native resources.
+# _rival, so constructing an expression does not allocate native resources.
 _REAL_UNARY = (
     "neg abs sqrt cbrt pow2 exp exp2 expm1 log log2 log10 log1p logb "
     "sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh erf erfc "

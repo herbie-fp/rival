@@ -155,7 +155,7 @@ def _library_path() -> Path:
         built = source_root / "rival-ffi" / "target" / profile / filename
         if built.is_file():
             return built
-    env_path = os.environ.get("RIVAL3_LIBRARY")
+    env_path = os.environ.get("RIVAL_LIBRARY")
     if env_path:
         return Path(env_path)
     raise ABIError(f"Rival native library not found for {system} {arch}; looked for {packaged}")

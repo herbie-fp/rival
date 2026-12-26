@@ -1,12 +1,12 @@
-"""Run with unittest discover; set RIVAL3_LIBRARY to a built FFI library."""
+"""Run with unittest discover; set RIVAL_LIBRARY to a built FFI library."""
 import ctypes as C
 from decimal import Decimal
 from fractions import Fraction
 import unittest
 
-import rival3 as r
-from rival3 import RivalError
-from rival3 import _rival3 as binding
+import rival as r
+from rival import RivalError
+from rival import _rival as binding
 
 
 class InputsTest(unittest.TestCase):

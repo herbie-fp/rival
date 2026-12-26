@@ -32,7 +32,7 @@ class BuildWithRust(build_py):
         super().run()
         target, filename = native_target()
         source = ROOT / "rival-ffi/target/release" / filename
-        destination = Path(self.build_lib) / "rival3/private/native" / target
+        destination = Path(self.build_lib) / "rival/private/native" / target
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination / filename)
 

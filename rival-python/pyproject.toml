@@ -3,22 +3,22 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rival3"
+name = "rival"
 version = "0.1.0"
-description = "Python bindings to the Rival 3 numerical evaluator"
+description = "Python bindings to the Rival numerical evaluator"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 dependencies = []
-urls = {Homepage = "https://github.com/herbie-fp/rival3", Repository = "https://github.com/herbie-fp/rival3"}
+urls = {Homepage = "https://github.com/herbie-fp/rival", Repository = "https://github.com/herbie-fp/rival"}
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
 ]
 
 [tool.setuptools]
-packages = ["rival3"]
+packages = ["rival"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-rival3 = ["private/native/**/*"]
+rival = ["private/native/**/*"]

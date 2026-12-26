@@ -7,8 +7,8 @@ from decimal import Decimal
 from fractions import Fraction
 from unittest.mock import patch
 
-import rival3 as r
-from rival3 import _rival3 as binding
+import rival as r
+from rival import _rival as binding
 
 
 class MachineTest(unittest.TestCase):
