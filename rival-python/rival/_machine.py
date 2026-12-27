@@ -347,6 +347,12 @@ class Machine:
                 self._compiled = None
             self._closed = True
 
+    def __copy__(self):
+        raise TypeError("Rival machines cannot be copied")
+
+    def __deepcopy__(self, memo):
+        raise TypeError("Rival machines cannot be copied")
+
     def __enter__(self):
         with self._lock:
             self._check_open()

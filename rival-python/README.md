@@ -53,7 +53,7 @@ several variables at once; each returns a tuple in declaration order.
 `r.float64` rounds to the nearest binary64 value, breaking ties to even.
 
 Use a context manager as above or call `m.close()` to release native resources.
-Closing is idempotent; a closed machine cannot be reused. `print(m)` displays
+Machines cannot be copied. Closing is idempotent and permanent. `print(m)` displays
 the variables, symbolic outputs and dtypes.
 
 `r.machine(max_precision=10000, profile_capacity=10000)` accepts compilation

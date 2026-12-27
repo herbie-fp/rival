@@ -1,3 +1,4 @@
+import copy
 import gc
 import math
 import operator
@@ -28,6 +29,15 @@ class MachineTest(unittest.TestCase):
             self.assertEqual(machine.apply(2, 3, True), (5., False))
             self.assertEqual(machine.variables, ("x", "y", "enabled"))
             self.assertEqual(machine.dtypes, (r.float64, r.bool))
+
+    def test_copying_a_machine_is_unsupported(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            machine.add(x, dtype=r.float64)
+            for copier in (copy.copy, copy.deepcopy):
+                with self.assertRaisesRegex(TypeError, "cannot be copied"):
+                    copier(machine)
+                self.assertEqual(machine.apply(3), 3.0)
 
     def test_empty_and_closed_lifecycle(self):
         with patch.object(ffi, "machine_new", wraps=ffi.machine_new) as new:
