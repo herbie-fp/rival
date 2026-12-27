@@ -300,7 +300,7 @@ size_t rival_machine_expr_count(const RivalMachine *machine);
 /**
  * Apply typed point values. Text inputs are parsed by Rust at each
  * instruction's working precision.
- */find
+ */
 RivalError rival_machine_apply_any_to_mpfr(RivalMachine *machine,
                                            const RivalInput *args,
                                            size_t n_args,

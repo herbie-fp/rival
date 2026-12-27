@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use indexmap::IndexMap;
 use rug::{Float, Rational};
 
+use super::input::{Input, ParseIvalError};
 use super::instructions::{
     BinaryOp, ConstantOp, InstructionData, TernaryOp, UnaryOp, UnaryParamOp,
 };
@@ -122,11 +123,10 @@ impl ExpressionBuilder {
     /// Accepts signed ASCII decimals with optional exponents, integer fractions,
     /// inf, infinity and NaN. Underscores may separate digits. Whitespace may
     /// surround the literal or the fraction bar. Zero retains its sign.
-    pub fn text(&mut self, text: &str) -> Result<Expression, crate::ParseIvalError> {
-        use super::number::{Real, parse_real};
-        Ok(match parse_real(text)? {
-            Real::Exact(value) => self.rational(value),
-            Real::Special(value) if value.is_infinite() => {
+    pub fn text(&mut self, text: &str) -> Result<Expression, ParseIvalError> {
+        Ok(match Input::parse_text(text)? {
+            Input::Rational(value) => self.rational(value),
+            Input::F64(value) if value.is_infinite() => {
                 let inf = self.infinity();
                 if value.is_sign_negative() {
                     self.neg(inf)
@@ -134,7 +134,8 @@ impl ExpressionBuilder {
                     inf
                 }
             }
-            Real::Special(value) => self.literal(Float::with_val(f64::MANTISSA_DIGITS, value)),
+            Input::F64(value) => self.literal(Float::with_val(f64::MANTISSA_DIGITS, value)),
+            _ => return Err(ParseIvalError),
         })
     }
 
