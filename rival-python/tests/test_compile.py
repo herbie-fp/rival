@@ -308,32 +308,15 @@ class ExpressionTest(unittest.TestCase):
             with self.assertRaises(TypeError):
                 math.sin(x)
 
-    def test_floor_division_and_modulo(self):
+    def test_explicit_remainder_operations(self):
         with r.machine() as machine:
-            x, y = machine.real_var("x"), machine.real_var("y")
-            for expression in (x // y, x % y, r.floordiv(x, y), r.mod(x, y)):
-                machine.add(expression, dtype=r.float64)
-            cases = [(5, 2), (-5, 2), (5, -2), (-5, -2),
-                     (4, 2), (-4, 2), (4, -2), (-4, -2), (0, 2), (0, -2),
-                     (2**100 + 1, 2**100), (-(2**100 + 1), 2**100)]
-            cases += [(Fraction(sign_x * 7, 3), Fraction(sign_y * 2, 3))
-                      for sign_x in (-1, 1) for sign_y in (-1, 1)]
-            for left, right in cases:
-                with self.subTest(left=left, right=right):
-                    quotient, remainder = divmod(left, right)
-                    expected = (float(quotient), float(remainder))
-                    self.assertEqual(machine.apply(left, right), expected * 2)
-            with self.assertRaises(r.InvalidInputError):
-                machine.apply(1, 0)
+            x, y = machine.real_vars("x", "y")
             for operation in (operator.floordiv, operator.mod):
-                for value in (2, True, r.bool_lit(True)):
-                    with self.assertRaises(TypeError):
-                        operation(x, value)
-                    with self.assertRaises(TypeError):
-                        operation(value, x)
-                with r.machine() as other:
-                    with self.assertRaises(ValueError):
-                        operation(x, other.real_var("x"))
+                with self.assertRaises(TypeError):
+                    operation(x, y)
+            machine.add(r.fmod(x, y), dtype=r.float64)
+            machine.add(r.remainder(x, y), dtype=r.float64)
+            self.assertEqual(machine.apply(-7, 2), (-1.0, 1.0))
 
     def test_iadd_preserves_existing_expressions(self):
         with r.machine() as machine:

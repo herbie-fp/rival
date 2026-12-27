@@ -102,8 +102,6 @@ Supported Python operators and functions:
 | Python syntax | Symbolic operation |
 | --- | --- |
 | `+x`, `-x`, `x + y`, `x - y`, `x * y`, `x / y` | Real arithmetic |
-| `x // y` | Floor division: `r.floor(x / y)` |
-| `x % y` | Modulo: `x - y * r.floor(x / y)` |
 | `x += y` | Rebind `x` to a new addition expression; no mutation |
 | `x ** y`, `pow(x, y)` | Real power |
 | `abs(x)` | Absolute value |
@@ -123,16 +121,12 @@ Both operands must be real expressions; the three-argument modular form is unsup
 Python's `math` functions are not symbolic; use `r.sin(x)`, `r.floor(x)`,
 `r.ceil(x)`, and `r.trunc(x)`.
 
-Floor division and modulo are also available as `r.floordiv(x, y)` and
-`r.mod(x, y)`. For finite operands with a nonzero divisor, they use the exact
-real identities in the table above, rather than Python's intermediate float
-rounding. A nonzero modulo result has the divisor's sign: `-5 % 2` gives `1`,
-while `5 % -2` gives `-1`. Division by zero is an evaluation error.
-`r.fmod` and `r.remainder` remain separate operations with different semantics.
+Use `r.fmod(x, y)` for the remainder after truncating the quotient toward zero.
+Use `r.remainder(x, y)` for the remainder after rounding the quotient to the
+nearest integer, with ties to even.
 
-Expressions stay immutable when using `+=`: aliases and already registered
-outputs keep their original expressions. Explicit literals are still required,
-including for `//`, `%`, and `+=`:
+Expressions stay immutable when using `+=`. Aliases and already registered
+outputs keep their original expressions.
 
 ```python
 with r.machine() as m:
@@ -140,9 +134,9 @@ with r.machine() as m:
     m.add(x, dtype=r.float64)
     x += r.real_lit(3)
     m.add(round(x), dtype=r.float64)
-    m.add(x // r.real_lit(2), dtype=r.float64)
-    m.add(x % r.real_lit(2), dtype=r.float64)
-    assert m.apply(-8) == (-8.0, -5.0, -3.0, 1.0)
+    m.add(r.fmod(x, r.real_lit(2)), dtype=r.float64)
+    m.add(r.remainder(x, r.real_lit(2)), dtype=r.float64)
+    assert m.apply(-10) == (-10.0, -7.0, -1.0, 1.0)
 ```
 
 Python `and`, `or`, `not`, conditional expressions, and chained comparisons
@@ -165,7 +159,7 @@ Library functions include `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
 `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `sqrt`, `cbrt`, `pow2`,
 `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p`, `logb`,
 `erf`, `erfc`, `lgamma`, `tgamma`, `abs`, `rint`, `round`, `ceil`, `floor`, `trunc`,
-`pow`, `floordiv`, `mod`, `hypot`, `fmin`, `fmax`, `fdim`, `copysign`, `fmod`, `remainder`, `atan2`,
+`pow`, `hypot`, `fmin`, `fmax`, `fdim`, `copysign`, `fmod`, `remainder`, `atan2`,
 `fma`, and `error`. Boolean operations are also available as `r.and_`,
 `r.or_`, `r.not_`, and `r.xor`.
 

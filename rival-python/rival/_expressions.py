@@ -142,16 +142,6 @@ for _name, _signature in _SIGNATURES.items():
     globals()[_name] = _function(_name, _signature)
 
 
-def floordiv(left, right):
-    """Construct floor(left / right) using exact real arithmetic."""
-    return floor(div(left, right))
-
-
-def mod(left, right):
-    """Construct left - right * floor(left / right), with the divisor's sign."""
-    return sub(left, mul(right, floordiv(left, right)))
-
-
 def eq(left, right):
     _require(left)
     _require(right, left.type)
@@ -166,8 +156,7 @@ def ne(left, right):
 
 for _dunder, _name in {
     "add": "add", "sub": "sub", "mul": "mul", "truediv": "div",
-    "pow": "pow", "abs": "abs",
-    "floordiv": "floordiv", "mod": "mod", "iadd": "add",
+    "pow": "pow", "abs": "abs", "iadd": "add",
     "neg": "neg", "invert": "not_", "and": "and_", "or": "or_", "xor": "xor",
     "eq": "eq", "ne": "ne", "lt": "lt", "le": "le", "gt": "gt", "ge": "ge",
 }.items():
@@ -181,7 +170,6 @@ def _reverse(name):
 
 
 for _dunder, _name in {"add": "add", "sub": "sub", "mul": "mul", "truediv": "div",
-                       "floordiv": "floordiv", "mod": "mod",
                        "pow": "pow", "and": "and_", "or": "or_", "xor": "xor"}.items():
     setattr(Expression, f"__r{_dunder}__", _reverse(_name))
 
@@ -189,5 +177,5 @@ PI = Expression("constant", "real", _value="PI")
 E = Expression("constant", "real", _value="E")
 INF = Expression("constant", "real", _value="INF")
 NAN = Expression("constant", "real", _value="NAN")
-__all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne", "floordiv", "mod",
+__all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne",
            "PI", "E", "INF", "NAN", *_SIGNATURES]
