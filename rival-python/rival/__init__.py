@@ -1,17 +1,18 @@
 """Python bindings for the Rival f64 evaluator."""
 
-from ._rival import (
+from ._ffi import (
     ABIError,
     InvalidInputError,
     MisuseError,
     RivalError,
     UnsamplableError,
-    Machine,
-    machine,
 )
+from ._machine import Machine, _DType, machine
 from ._expressions import *
 from ._expressions import __all__ as _expression_exports
-from ._dtypes import float64, bool
+
+float64 = _DType.float64
+bool = _DType.bool
 
 __all__ = [
     "ABIError", "InvalidInputError", "Machine", "MisuseError", "RivalError",

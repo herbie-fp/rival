@@ -8,7 +8,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 import rival as r
-from rival import _rival as binding
+from rival import _ffi as ffi
 
 
 class MachineTest(unittest.TestCase):
@@ -27,11 +27,10 @@ class MachineTest(unittest.TestCase):
             machine.add(x > y, dtype=r.bool)
             self.assertEqual(machine.apply(2, 3, True), (5., False))
             self.assertEqual(machine.variables, ("x", "y", "enabled"))
-            self.assertEqual(machine.discs, ("float64", "bool"))
             self.assertEqual(machine.dtypes, (r.float64, r.bool))
 
     def test_empty_and_closed_lifecycle(self):
-        with patch.object(binding, "_machine_new", wraps=binding._machine_new) as new:
+        with patch.object(ffi, "machine_new", wraps=ffi.machine_new) as new:
             with r.machine() as machine:
                 machine.real_var("x")
                 machine.profiling_enabled = True
@@ -48,8 +47,8 @@ class MachineTest(unittest.TestCase):
                     action()
 
     def test_recompile_and_cleanup(self):
-        with patch.object(binding, "_machine_new", wraps=binding._machine_new) as new, \
-             patch.object(binding, "_machine_free", wraps=binding._machine_free) as free:
+        with patch.object(ffi, "machine_new", wraps=ffi.machine_new) as new, \
+             patch.object(ffi, "machine_free", wraps=ffi.machine_free) as free:
             machine = r.machine()
             x = machine.real_var("x")
             machine.add(x + r.real_lit(1), dtype=r.float64)
@@ -68,9 +67,9 @@ class MachineTest(unittest.TestCase):
             x = machine.real_var("x")
             machine.add(x, dtype=r.float64)
             before = repr(machine)
-            with patch.object(binding, "_machine_new", return_value=-3), \
-                 patch.object(binding, "_builder_free", wraps=binding._builder_free) as free_builder, \
-                 patch.object(binding, "_options_free", wraps=binding._options_free) as free_options:
+            with patch.object(ffi, "machine_new", return_value=-3), \
+                 patch.object(ffi, "builder_free", wraps=ffi.builder_free) as free_builder, \
+                 patch.object(ffi, "options_free", wraps=ffi.options_free) as free_options:
                 with self.assertRaises(r.MisuseError):
                     machine.add(x + r.real_lit(1), dtype=r.float64)
                 free_builder.assert_called_once()
@@ -83,7 +82,7 @@ class MachineTest(unittest.TestCase):
 
     def test_failed_first_add_remains_empty(self):
         with r.machine() as machine:
-            with patch.object(binding, "_machine_new", return_value=-3):
+            with patch.object(ffi, "machine_new", return_value=-3):
                 with self.assertRaises(r.MisuseError):
                     machine.add(r.real_lit(1), dtype=r.float64)
             self.assertEqual(machine.output_count, 0)
@@ -93,7 +92,7 @@ class MachineTest(unittest.TestCase):
             self.assertEqual(machine.apply(), 2.)
 
     def test_garbage_collection_frees_native_handle(self):
-        with patch.object(binding, "_machine_free", wraps=binding._machine_free) as free:
+        with patch.object(ffi, "machine_free", wraps=ffi.machine_free) as free:
             machine = r.machine()
             x = machine.real_var("x")
             machine.add(x, dtype=r.float64)
@@ -105,7 +104,7 @@ class MachineTest(unittest.TestCase):
         with r.machine() as machine:
             x = machine.real_var("x")
             machine.add(x, dtype=r.float64)
-            with patch.object(binding, "_machine_new", return_value=-3):
+            with patch.object(ffi, "machine_new", return_value=-3):
                 with self.assertRaises(r.MisuseError):
                     machine.bool_var("failed")
             self.assertEqual(machine.variables, ("x",))
@@ -307,6 +306,33 @@ class ExpressionTest(unittest.TestCase):
             self.assertFalse(hasattr(r, "fabs"))
             with self.assertRaises(TypeError):
                 math.sin(x)
+
+    def test_assert_expression(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            with self.assertRaises(TypeError):
+                r.assert_(x)
+            machine.add(r.assert_(x > r.real_lit(0)), dtype=r.bool)
+            self.assertIs(machine.apply(1), True)
+            with self.assertRaises(r.InvalidInputError):
+                machine.apply(0)
+
+    def test_trig_units(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            for op in (r.sinu, r.cosu, r.tanu):
+                for u in (True, 360.0, x):
+                    with self.assertRaises(TypeError):
+                        op(u, x)
+                for u in (0, -1, 2**32):
+                    with self.assertRaises(ValueError):
+                        op(u, x)
+                with self.assertRaises(TypeError):
+                    op(360, r.bool_lit(True))
+                machine.add(op(360, x), dtype=r.float64)
+            self.assertIn("sinu(360, x)", repr(machine))
+            self.assertEqual(machine.apply(0), (0., 1., 0.))
+            self.assertEqual(machine.apply(45), (math.sqrt(0.5), math.sqrt(0.5), 1.))
 
     def test_explicit_remainder_operations(self):
         with r.machine() as machine:

@@ -39,6 +39,8 @@ class Expression:
                 return _fraction_text(self._value)
         if self._kind in ("var", "literal", "constant"):
             return str(self._value)
+        if self._kind in ("sinu", "cosu", "tanu"):
+            return f"{self._kind}({self._value}, {self._args[0]})"
         if self._kind == "ite":
             condition, yes, no = self._args
             return f"(if {condition} then {yes} else {no})"
@@ -108,7 +110,7 @@ def ite(condition, then, otherwise):
 
 
 # Function names and their logical signatures. Native operation mapping lives in
-# _rival, so constructing an expression does not allocate native resources.
+# _ffi, so constructing an expression does not allocate native resources.
 _REAL_UNARY = (
     "neg abs sqrt cbrt pow2 exp exp2 expm1 log log2 log10 log1p logb "
     "sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh erf erfc "
@@ -120,7 +122,7 @@ _SIGNATURES.update({name: (("real", "real"), "real") for name in _REAL_BINARY})
 _SIGNATURES.update({name: (("real", "real"), "bool") for name in ("lt", "le", "gt", "ge")})
 _SIGNATURES.update({name: (("bool", "bool"), "bool") for name in ("and_", "or_", "xor")})
 _SIGNATURES.update(not_=(("bool",), "bool"), error=(("real",), "bool"),
-                   fma=(("real", "real", "real"), "real"))
+                   assert_=(("bool",), "bool"), fma=(("real", "real", "real"), "real"))
 
 
 def _function(name, signature):
@@ -142,6 +144,30 @@ for _name, _signature in _SIGNATURES.items():
     globals()[_name] = _function(_name, _signature)
 
 
+def _trig_units(name, u, x):
+    if isinstance(u, bool) or not isinstance(u, int):
+        raise TypeError("Units per turn must be an integer")
+    if not 1 <= u <= 2**32 - 1:
+        raise ValueError("Units per turn must be between 1 and 2**32 - 1")
+    _require(x, "real")
+    return Expression(name, "real", (x,), _value=u, _owner=x._owner)
+
+
+def sinu(u, x):
+    """Sine of x in units of 1/u turns."""
+    return _trig_units("sinu", u, x)
+
+
+def cosu(u, x):
+    """Cosine of x in units of 1/u turns."""
+    return _trig_units("cosu", u, x)
+
+
+def tanu(u, x):
+    """Tangent of x in units of 1/u turns."""
+    return _trig_units("tanu", u, x)
+
+
 def eq(left, right):
     _require(left)
     _require(right, left.type)
@@ -154,28 +180,44 @@ def ne(left, right):
     return _node("ne", "bool", (left, right))
 
 
-for _dunder, _name in {
-    "add": "add", "sub": "sub", "mul": "mul", "truediv": "div",
-    "pow": "pow", "abs": "abs", "iadd": "add",
-    "neg": "neg", "invert": "not_", "and": "and_", "or": "or_", "xor": "xor",
-    "eq": "eq", "ne": "ne", "lt": "lt", "le": "le", "gt": "gt", "ge": "ge",
-}.items():
-    setattr(Expression, f"__{_dunder}__", globals()[_name])
+def _reverse(operation):
+    def reflected(self, other):
+        return operation(other, self)
+    return reflected
 
 
-def _reverse(name):
-    def operation(self, other):
-        return globals()[name](other, self)
-    return operation
+Expression.__add__ = add
+Expression.__sub__ = sub
+Expression.__mul__ = mul
+Expression.__truediv__ = div
+Expression.__pow__ = pow
+Expression.__abs__ = abs
+Expression.__neg__ = neg
 
+Expression.__invert__ = not_
+Expression.__and__ = and_
+Expression.__or__ = or_
+Expression.__xor__ = xor
 
-for _dunder, _name in {"add": "add", "sub": "sub", "mul": "mul", "truediv": "div",
-                       "pow": "pow", "and": "and_", "or": "or_", "xor": "xor"}.items():
-    setattr(Expression, f"__r{_dunder}__", _reverse(_name))
+Expression.__eq__ = eq
+Expression.__ne__ = ne
+Expression.__lt__ = lt
+Expression.__le__ = le
+Expression.__gt__ = gt
+Expression.__ge__ = ge
+
+Expression.__radd__ = _reverse(add)
+Expression.__rsub__ = _reverse(sub)
+Expression.__rmul__ = _reverse(mul)
+Expression.__rtruediv__ = _reverse(div)
+Expression.__rpow__ = _reverse(pow)
+Expression.__rand__ = _reverse(and_)
+Expression.__ror__ = _reverse(or_)
+Expression.__rxor__ = _reverse(xor)
 
 PI = Expression("constant", "real", _value="PI")
 E = Expression("constant", "real", _value="E")
 INF = Expression("constant", "real", _value="INF")
 NAN = Expression("constant", "real", _value="NAN")
 __all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne",
-           "PI", "E", "INF", "NAN", *_SIGNATURES]
+           "sinu", "cosu", "tanu", "PI", "E", "INF", "NAN", *_SIGNATURES]

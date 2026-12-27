@@ -49,6 +49,7 @@ Use `m.real_vars("x", "y")` or `m.bool_vars("enabled", "visible")` to declare
 several variables at once; each returns a tuple in declaration order.
 
 `add` requires `dtype=r.float64` or `dtype=r.bool`.
+`m.dtypes` returns the output types in the order they were added.
 `r.float64` rounds to the nearest binary64 value, breaking ties to even.
 
 Use a context manager as above or call `m.close()` to release native resources.
@@ -162,6 +163,14 @@ Library functions include `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
 `pow`, `hypot`, `fmin`, `fmax`, `fdim`, `copysign`, `fmod`, `remainder`, `atan2`,
 `fma`, and `error`. Boolean operations are also available as `r.and_`,
 `r.or_`, `r.not_`, and `r.xor`.
+
+Use `r.sinu(u, x)`, `r.cosu(u, x)`, or `r.tanu(u, x)` for angles measured
+in `u` units per turn. Pass a Python integer from 1 through `2**32 - 1` for
+`u` and a real expression for `x`. For example, `r.sinu(360, x)` takes degrees.
+
+`r.assert_(condition)` creates a Boolean expression. When evaluated as an
+output, it returns `True` if the condition holds and raises
+`r.InvalidInputError` otherwise.
 
 ## Runtime inputs
 

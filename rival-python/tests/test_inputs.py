@@ -5,7 +5,7 @@ from fractions import Fraction
 import unittest
 
 import rival as r
-from rival import _rival as binding
+from rival._machine import _encode_input
 
 
 class InputsTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class InputsTest(unittest.TestCase):
         ]
         for value, tag in cases:
             with self.subTest(value=value):
-                encoded, owner = binding._encode_input(value)
+                encoded, owner = _encode_input(value)
                 self.assertEqual(encoded.kind, tag)
                 disc = "bool" if isinstance(value, bool) else "float64"
                 with r.machine() as m:
@@ -44,7 +44,7 @@ class InputsTest(unittest.TestCase):
         # Exceeds Python's default 4300-digit int-to-string limit.
         huge = 10**5000
         for value in (huge, Fraction(huge, 3)):
-            encoded, owner = binding._encode_input(value)
+            encoded, owner = _encode_input(value)
             self.assertEqual(encoded.kind, 0)
             self.assertTrue(owner.startswith(b"1" + b"0" * 5000))
         with r.machine() as m:
@@ -67,7 +67,7 @@ class InputsTest(unittest.TestCase):
                 with self.assertRaisesRegex(TypeError, "'x'"):
                     m.apply(value)
         # The low-level encoder preserves raw text.
-        encoded, owner = binding._encode_input("true")
+        encoded, owner = _encode_input("true")
         self.assertEqual(encoded.value.text, b"true")
 
     def test_shared_numeric_parser(self):
