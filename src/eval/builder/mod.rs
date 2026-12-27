@@ -118,6 +118,26 @@ impl ExpressionBuilder {
         self.insert(InstructionData::literal(value))
     }
 
+    /// Add a numeric literal using the same grammar as real runtime inputs.
+    /// Accepts signed ASCII decimals with optional exponents, integer fractions,
+    /// inf, infinity and NaN. Underscores may separate digits. Whitespace may
+    /// surround the literal or the fraction bar. Zero retains its sign.
+    pub fn text(&mut self, text: &str) -> Result<Expression, crate::ParseIvalError> {
+        use super::number::{Real, parse_real};
+        Ok(match parse_real(text)? {
+            Real::Exact(value) => self.rational(value),
+            Real::Special(value) if value.is_infinite() => {
+                let inf = self.infinity();
+                if value.is_sign_negative() {
+                    self.neg(inf)
+                } else {
+                    inf
+                }
+            }
+            Real::Special(value) => self.literal(Float::with_val(f64::MANTISSA_DIGITS, value)),
+        })
+    }
+
     /// Add an exact rational literal.
     pub fn rational(&mut self, value: Rational) -> Expression {
         if *value.denom() == 1 {

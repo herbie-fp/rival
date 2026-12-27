@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 
 use rug::{Float, Integer, Rational, float::Round, ops::AssignRound};
 
+use super::number::{Real, parse_real};
 use crate::{ErrorFlags, Ival};
 
 /// A string input could not be parsed as a number or integer fraction.
@@ -27,6 +28,20 @@ pub enum Input {
 }
 
 impl Input {
+    /// Validate text once and retain its value for precision refinement.
+    /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::text`].
+    /// Untyped runtime inputs also accept the Boolean words `true` and `false`.
+    pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
+        Ok(match text.trim() {
+            "true" => Self::Bool(true),
+            "false" => Self::Bool(false),
+            value => match parse_real(value)? {
+                Real::Exact(value) => Self::Rational(value),
+                Real::Special(value) => Self::F64(value),
+            },
+        })
+    }
+
     fn precision(&self, working_precision: u32) -> u32 {
         match self {
             Self::Bool(_) => 2,
@@ -46,6 +61,7 @@ impl Input {
         out: &mut Ival,
     ) -> Result<(), ParseIvalError> {
         match self {
+            Self::Text(text) => Self::parse_text(text)?.assign_to_ival(precision, out),
             Self::Range(range) => {
                 let precision = range
                     .lower
@@ -111,29 +127,7 @@ fn assign_endpoint(
         Input::Float(value) => out.assign_round(value, round),
         Input::Integer(value) => out.assign_round(value, round),
         Input::Rational(value) => out.assign_round(value, round),
-        Input::Text(value) => {
-            let value = value.trim();
-            match value {
-                "true" => out.assign_round(&true, round),
-                "false" => out.assign_round(&false, round),
-                _ if value.contains('/') => {
-                    let (numerator, denominator) = value.split_once('/').ok_or(ParseIvalError)?;
-                    let numerator = numerator
-                        .trim()
-                        .parse::<Integer>()
-                        .map_err(|_| ParseIvalError)?;
-                    let denominator = denominator
-                        .trim()
-                        .parse::<Integer>()
-                        .map_err(|_| ParseIvalError)?;
-                    if denominator == 0 {
-                        return Err(ParseIvalError);
-                    }
-                    out.assign_round(&Rational::from((numerator, denominator)), round)
-                }
-                _ => out.assign_round(Float::parse(value).map_err(|_| ParseIvalError)?, round),
-            }
-        }
+        Input::Text(value) => return assign_endpoint(&Input::parse_text(value)?, out, round),
         Input::Range(_) => return Err(ParseIvalError),
     })
 }
