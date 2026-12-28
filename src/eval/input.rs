@@ -33,12 +33,15 @@ pub enum Input {
 impl Input {
     /// Validate text once and retain its value for precision refinement.
     /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::text`].
-    /// Untyped runtime inputs also accept the Boolean words `true` and `false`.
+    /// Untyped runtime inputs also accept `true` and `false` in any ASCII case.
     pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
-        match text.trim() {
-            "true" => Ok(Self::Bool(true)),
-            "false" => Ok(Self::Bool(false)),
-            value => parse_number(value),
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("true") {
+            Ok(Self::Bool(true))
+        } else if text.eq_ignore_ascii_case("false") {
+            Ok(Self::Bool(false))
+        } else {
+            parse_number(text)
         }
     }
 
@@ -261,7 +264,14 @@ mod tests {
     #[test]
     fn boolean_words_are_only_valid_as_inputs() {
         let mut builder = ExpressionBuilder::new(["x"]);
-        for (text, expected) in [(" true ", true), ("false", false)] {
+        for (text, expected) in [
+            (" true ", true),
+            ("false", false),
+            ("TRUE", true),
+            ("FALSE", false),
+            ("TrUe", true),
+            (" FaLsE ", false),
+        ] {
             assert!(matches!(Input::parse_text(text), Ok(Input::Bool(b)) if b == expected));
             assert!(builder.text(text).is_err());
         }
