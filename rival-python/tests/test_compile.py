@@ -245,11 +245,6 @@ class ExpressionTest(unittest.TestCase):
                     machine.add(r.real_lit(text), dtype=r.float64)
             self.assertEqual(machine.apply(), (1/3, 1.25, -0.125, 2., -0.5))
 
-    def test_decimal_digit_separators(self):
-        with r.machine() as machine:
-            machine.add(r.real_lit(" -1_2.5_0e+0_1 "), dtype=r.float64)
-            self.assertEqual(machine.apply(), -125.0)
-
     def test_nan_literals(self):
         for value in ("NaN", "+nan", "-NAN", math.nan):
             with self.subTest(value=value), r.machine() as machine:
@@ -259,7 +254,7 @@ class ExpressionTest(unittest.TestCase):
 
     def test_signed_fraction_zero(self):
         for text, expected in (("0/1", 0.), ("-0/1", -0.), ("+0 / -3", -0.),
-                               ("-0/-1", 0.), (" -0_0 / +2 ", -0.)):
+                               ("-0/-1", 0.), (" -00 / +2 ", -0.)):
             with self.subTest(text=text), r.machine() as machine:
                 machine.add(r.real_lit(text), dtype=r.float64)
                 self.assertEqual(machine.apply().hex(), expected.hex())

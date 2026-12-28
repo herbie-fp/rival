@@ -83,17 +83,8 @@ their exact values. Floats retain their already-rounded binary values:
 `r.real_lit("0.1")` is exactly one tenth, while `r.real_lit(0.1)` is not.
 `r.real_lit("1e400")` is finite; Python's `1e400` is already infinity.
 
-Rust parses numeric strings for both literals and runtime inputs. Invalid text
-raises `ValueError` when `m.add()` compiles a literal and `MisuseError` when
-the evaluator loads an input. Unused numeric text is not parsed. Python
-rejects embedded NULs immediately.
-
-Use ASCII digits, optional signs, decimal or scientific notation, or integer
-fractions. Whitespace is allowed around the number and the fraction bar.
-Underscores may separate digits, as in `"1_000.25"`. Both `"-0/1"` and
-`"0/-1"` give `-0.0`, while `"-0/-1"` gives `+0.0`. NaN strings accept an
-optional sign and any capitalization of `NaN`. Payloads and signaling NaNs
-are rejected.
+See [Numeric strings](#numeric-strings) for the syntax shared by
+`real_lit()` and `apply()`.
 
 `bool_lit` accepts only `True` or `False`, not integers.
 The constants `r.PI`, `r.E`, `r.INF`, and `r.NAN` are expressions.
@@ -172,11 +163,52 @@ in `u` units per turn. Pass a Python integer from 1 through `2**32 - 1` for
 output, it returns `True` if the condition holds and raises
 `r.InvalidInputError` otherwise.
 
+## Numeric strings
+
+`r.real_lit(text)` and `m.apply(text)` use the same numeric grammar for real
+values. These Python regular expressions describe the three accepted forms.
+Use `fullmatch` to check the entire string.
+
+```python
+import re
+
+# Rust accepts Unicode whitespace around the value and on either side of "/".
+ws = r"[^\S\x1c-\x1f]*"
+decimal = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+fraction = rf"[+-]?[0-9]+{ws}/{ws}[+-]?0*[1-9][0-9]*"
+special = r"[+-]?(?ai:inf(?:inity)?|nan)"
+number = re.compile(rf"{ws}(?:{decimal}|{fraction}|{special}){ws}")
+
+assert number.fullmatch(" -.25e+2 ")
+assert number.fullmatch("1 / -03")
+assert number.fullmatch("+Infinity")
+assert not number.fullmatch("1/00")
+assert not number.fullmatch("1_000")
+```
+
+- **Decimals** include integers, `"5."`, `".5"`, and `"1e-3"`. Only ASCII
+  digits are accepted. For nonzero values, the absolute difference between
+  the exponent (default 0) and the number of fractional digits must fit in
+  32 unsigned bits. The regex checks syntax only. Large exponents can
+  require substantial memory.
+- **Fractions** require two signed or unsigned integers and a nonzero
+  denominator. Both `"-0/1"` and `"0/-1"` give `-0.0`, while `"-0/-1"` gives
+  `+0.0`.
+- **Special values** accept an optional sign and any ASCII capitalization
+  of `inf`, `infinity`, or `nan`. NaN payloads and signaling NaNs are rejected.
+  Parsing and evaluation are separate. An infinite literal can be returned
+  directly, while an infinite runtime input is invalid. A direct NaN result
+  raises `InvalidInputError`.
+
+Malformed numeric text raises `ValueError` when `m.add()` compiles a literal
+and `MisuseError` when the evaluator loads a runtime input. Unused numeric
+text is not parsed. Python rejects embedded NULs immediately.
+
 ## Runtime inputs
 
 The explicit-literal rule applies only to expression construction.
 Real inputs to `apply` accept Python `int`, `float`, `fractions.Fraction`,
-and numeric strings. Python booleans and the strings `"true"` and `"false"`
+and [numeric strings](#numeric-strings). Python booleans and the strings `"true"` and `"false"`
 raise `ValueError` for real inputs, regardless of capitalization or surrounding
 whitespace. Boolean inputs require a Python `bool`.
 

@@ -35,27 +35,11 @@ impl Input {
     /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::text`].
     /// Untyped runtime inputs also accept the Boolean words `true` and `false`.
     pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
-        let text = text.trim();
-        match text {
-            "true" => return Ok(Self::Bool(true)),
-            "false" => return Ok(Self::Bool(false)),
-            _ => {}
+        match text.trim() {
+            "true" => Ok(Self::Bool(true)),
+            "false" => Ok(Self::Bool(false)),
+            value => parse_number(value),
         }
-
-        // Rug accepts misplaced separators. Only allow them between digits.
-        if text.contains('_') {
-            let bytes = text.as_bytes();
-            for (i, _) in text.match_indices('_') {
-                if i == 0
-                    || !bytes[i - 1].is_ascii_digit()
-                    || !bytes.get(i + 1).is_some_and(u8::is_ascii_digit)
-                {
-                    return Err(ParseIvalError);
-                }
-            }
-            return parse_number(&text.replace('_', ""));
-        }
-        parse_number(text)
     }
 
     fn precision(&self, working_precision: u32) -> u32 {
@@ -285,7 +269,7 @@ mod tests {
 
     #[test]
     fn exact_decimal_and_fraction() {
-        for text in ["1_2.50e-2", " .125 ", "125e-3", "-1 / -8"] {
+        for text in ["12.50e-2", " .125 ", "125e-3", "-1 / -8"] {
             let Input::Rational(value) = Input::parse_text(text).unwrap() else {
                 panic!("{text}")
             };
@@ -301,7 +285,7 @@ mod tests {
     fn rejects_malformed_text_on_both_paths() {
         let mut builder = ExpressionBuilder::new(["x"]);
         for text in [
-            "", ".", "1__0", "1._0", "1 e2", "2/0", "--2", "1/2/3", "NaN1", "1@3",
+            "", ".", "1_0", "1__0", "1._0", "1 e2", "2/0", "--2", "1/2/3", "NaN1", "1@3",
         ] {
             assert!(builder.text(text).is_err(), "{text}");
             assert!(Input::parse_text(text).is_err(), "{text}");

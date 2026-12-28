@@ -71,7 +71,7 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(encoded.value.text, b"true")
 
     def test_shared_numeric_parser(self):
-        for value in ("-0/1", "0/-2", "-0/-1", " -0.0 ", "1_2.5e-0_1",
+        for value in ("-0/1", "0/-2", "-0/-1", " -0.0 ", "12.5e-01",
                       "+.25", "5.", " 1 / -3 ", "0.1", "-0",
                       "9" * 5000 + "/" + "9" * 5000, "1e1000001", "-1e-1000001"):
             with self.subTest(value=value), r.machine() as m:
@@ -95,6 +95,7 @@ class InputsTest(unittest.TestCase):
             x = m.real_var("x")
             m.add(x, dtype=r.float64)
             for value in ("", "bad", "1/0", "-0/0", "1 2", "1 2/3", "1@3", "1e 2",
+                          "1_000", "1.2_3", "1e1_0", "1_0/2", "1/2_0",
                           "_1", "1_", "1__2", "+_1", "1_.0", "1._0", "1_e2",
                           "1e_2", "1e+_2", "1_e_+_2", "_N_a_N_", "I_nf",
                           "NaN0", "NaN123", "nan1_2", "-NaN٥", "sNaN", "nan(123)",

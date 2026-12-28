@@ -121,8 +121,8 @@ impl ExpressionBuilder {
 
     /// Add a numeric literal using the same grammar as real runtime inputs.
     /// Accepts signed ASCII decimals with optional exponents, integer fractions,
-    /// inf, infinity and NaN. Underscores may separate digits. Whitespace may
-    /// surround the literal or the fraction bar. Zero retains its sign.
+    /// inf, infinity and NaN. Whitespace may surround the literal or the
+    /// fraction bar. Zero retains its sign.
     pub fn text(&mut self, text: &str) -> Result<Expression, ParseIvalError> {
         Ok(match Input::parse_text(text)? {
             Input::Rational(value) => self.rational(value),
