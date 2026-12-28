@@ -33,6 +33,8 @@ pub enum Input {
 impl Input {
     /// Validate text once and retain its value for precision refinement.
     /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::real_text`].
+    /// Nonzero decimal values allow a scale of up to 10,000,000 in either
+    /// direction after trimming trailing fractional zeros.
     /// Untyped runtime inputs also accept `true` and `false` in any ASCII case.
     pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
         let text = text.trim();
@@ -168,12 +170,22 @@ fn parse_number(text: &str) -> Result<Input, ParseIvalError> {
     parse_decimal(body, negative)
 }
 
+// Bound the power of ten allocated for an exact decimal.
+const MAX_DECIMAL_SCALE: u32 = 10_000_000;
+
 fn parse_decimal(body: &str, negative: bool) -> Result<Input, ParseIvalError> {
     let (mantissa, exponent) = body.split_once(['e', 'E']).unwrap_or((body, "0"));
     if !is_digits(unsigned(exponent)) {
         return Err(ParseIvalError);
     }
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    // Supply the implicit leading zero in ".00" before trimming.
+    let whole = if whole.is_empty() && !fraction.is_empty() {
+        "0"
+    } else {
+        whole
+    };
+    let fraction = fraction.trim_end_matches('0');
     let joined;
     let significand = if fraction.is_empty() {
         whole
@@ -198,6 +210,9 @@ fn parse_decimal(body: &str, negative: bool) -> Result<Input, ParseIvalError> {
         .checked_sub(fraction.len() as i64)
         .ok_or(ParseIvalError)?;
     let power = u32::try_from(scale.unsigned_abs()).map_err(|_| ParseIvalError)?;
+    if power > MAX_DECIMAL_SCALE {
+        return Err(ParseIvalError);
+    }
     if scale == 0 {
         return Ok(Input::Rational(Rational::from(digits)));
     }
@@ -298,6 +313,21 @@ mod tests {
             "", ".", "1_0", "1__0", "1._0", "1 e2", "2/0", "--2", "1/2/3", "NaN1", "1@3",
         ] {
             assert!(builder.real_text(text).is_err(), "{text}");
+            assert!(Input::parse_text(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn decimal_scale_ignores_trailing_fractional_zeros() {
+        for text in ["1e10000000", "1.00e-10000000", "1.20e-9999999"] {
+            assert!(Input::parse_text(text).is_ok(), "{text}");
+        }
+        for text in [
+            "1e10000001",
+            "1.00e10000001",
+            "1e-10000001",
+            "1.2e-10000000",
+        ] {
             assert!(Input::parse_text(text).is_err(), "{text}");
         }
     }

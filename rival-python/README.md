@@ -187,10 +187,12 @@ assert not number.fullmatch("1_000")
 ```
 
 - **Decimals** include integers, `"5."`, `".5"`, and `"1e-3"`. Only ASCII
-  digits are accepted. For nonzero values, the absolute difference between
-  the exponent (default 0) and the number of fractional digits must fit in
-  32 unsigned bits. The regex checks syntax only. Large exponents can
-  require substantial memory.
+  digits are accepted. For nonzero values, Rival drops trailing fractional
+  zeros and subtracts the remaining fractional digit count from the exponent
+  (default 0). The result must be between −10,000,000 and 10,000,000 inclusive.
+  For example, `"1.00e-10000000"` is accepted and `"1.2e-10000000"` is rejected.
+  The regex checks syntax only. Near the limit, the power of ten alone
+  takes about 4 MiB of memory, plus temporary allocations.
 - **Fractions** require two signed or unsigned integers and a nonzero
   denominator. Both `"-0/1"` and `"0/-1"` give `-0.0`, while `"-0/-1"` gives
   `+0.0`.
