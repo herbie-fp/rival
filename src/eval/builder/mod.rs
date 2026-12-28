@@ -123,7 +123,7 @@ impl ExpressionBuilder {
     /// Accepts signed ASCII decimals with optional exponents, integer fractions,
     /// inf, infinity and NaN. Whitespace may surround the literal or the
     /// fraction bar. Zero retains its sign.
-    pub fn text(&mut self, text: &str) -> Result<Expression, ParseIvalError> {
+    pub fn real_text(&mut self, text: &str) -> Result<Expression, ParseIvalError> {
         Ok(match Input::parse_text(text)? {
             Input::Rational(value) => self.rational(value),
             Input::F64(value) if value.is_infinite() => {

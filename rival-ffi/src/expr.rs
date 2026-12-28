@@ -107,13 +107,13 @@ pub unsafe extern "C" fn rival_expr_f64(builder: *mut RivalExprBuilder, value: f
 /// Build a real literal using the runtime numeric parser. Invalid text
 /// returns RIVAL_EXPR_INVALID.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rival_expr_text(
+pub unsafe extern "C" fn rival_expr_real_text(
     builder: *mut RivalExprBuilder,
     value: *const c_char,
 ) -> RivalExpr {
     let text = unsafe { c_str(value) };
     build(unsafe { builder.as_mut() }, |b| {
-        b.expressions.text(text?).ok()
+        b.expressions.real_text(text?).ok()
     })
 }
 

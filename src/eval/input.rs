@@ -32,7 +32,7 @@ pub enum Input {
 
 impl Input {
     /// Validate text once and retain its value for precision refinement.
-    /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::text`].
+    /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::real_text`].
     /// Untyped runtime inputs also accept `true` and `false` in any ASCII case.
     pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
         let text = text.trim();
@@ -273,7 +273,7 @@ mod tests {
             (" FaLsE ", false),
         ] {
             assert!(matches!(Input::parse_text(text), Ok(Input::Bool(b)) if b == expected));
-            assert!(builder.text(text).is_err());
+            assert!(builder.real_text(text).is_err());
         }
     }
 
@@ -297,7 +297,7 @@ mod tests {
         for text in [
             "", ".", "1_0", "1__0", "1._0", "1 e2", "2/0", "--2", "1/2/3", "NaN1", "1@3",
         ] {
-            assert!(builder.text(text).is_err(), "{text}");
+            assert!(builder.real_text(text).is_err(), "{text}");
             assert!(Input::parse_text(text).is_err(), "{text}");
         }
     }

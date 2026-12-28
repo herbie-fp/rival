@@ -35,7 +35,7 @@ def _compile_expr(node: Expression, builder: int, memo: dict) -> int:
         elif isinstance(value, int):
             handle = ffi.expr_bigint(builder, _integer_text(value).encode())
         elif isinstance(value, str):
-            handle = ffi.expr_text(builder, value.encode())
+            handle = ffi.expr_real_text(builder, value.encode())
             if handle == ffi.INVALID_EXPR:
                 raise ValueError(f"Invalid real literal: {value!r}")
         else:
