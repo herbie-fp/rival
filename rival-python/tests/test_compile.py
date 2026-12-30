@@ -227,11 +227,24 @@ class ExpressionTest(unittest.TestCase):
             x = machine.real_var("x")
             self.assertIsInstance(x, r.Expression)
             with self.assertRaises(TypeError):
+                r.Expression()
+            with self.assertRaises(TypeError):
                 r.Expression("literal", "bool", _value=2)
             with self.assertRaises(TypeError):
                 r.Expression("neg", "real", (x,))
             with self.assertRaises(TypeError):
                 replace(x, _owner=None)
+
+    def test_failed_reinitialization_preserves_expression(self):
+        with r.machine() as first, r.machine() as second:
+            x = first.real_var("x")
+            with self.assertRaises(TypeError):
+                x.__init__("literal", "real", _value=7)
+            self.assertEqual(first.variables, ("x",))
+            first.add(x, dtype=r.float64)
+            self.assertEqual(first.apply(3), 3.0)
+            with self.assertRaisesRegex(ValueError, "different machine"):
+                second.add(x, dtype=r.float64)
 
     def test_expression_copies_preserve_ownership(self):
         with r.machine() as first, r.machine() as second:

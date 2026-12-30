@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import InitVar, dataclass
+from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
-from functools import partial
 
 
 def _integer_text(value: int) -> str:
@@ -18,25 +17,20 @@ def _fraction_text(value: Fraction) -> str:
     return f"{_integer_text(value.numerator)}/{_integer_text(value.denominator)}"
 
 
-_CONSTRUCTION_TOKEN = object()
-
-
-@dataclass(frozen=True, eq=False, repr=False)
+@dataclass(init=False, frozen=True, eq=False, repr=False)
 class Expression:
     """An immutable symbolic value created by Rival operations and machines."""
 
     _kind: str
     type: str
-    _args: tuple = ()
-    _value: object = None
-    _owner: object = None
-    _token: InitVar[object] = None
+    _args: tuple
+    _value: object
+    _owner: object
 
     __hash__ = None
 
-    def __post_init__(self, _token):
-        if _token is not _CONSTRUCTION_TOKEN:
-            raise TypeError("Use Rival literals, variables, or operations to create expressions")
+    def __init__(self, *args, **kwargs):
+        raise TypeError("Use Rival literals, variables, or operations to create expressions")
 
     def __copy__(self):
         return self
@@ -81,8 +75,15 @@ class Expression:
         return round(self)
 
 
-# InitVar keeps the token off instances, so dataclasses.replace cannot reuse it.
-_expression = partial(Expression, _token=_CONSTRUCTION_TOKEN)
+def _expression(kind, result_type, args=(), *, value=None, owner=None) -> Expression:
+    """Initialize frozen fields only on a fresh expression."""
+    expr = object.__new__(Expression)
+    object.__setattr__(expr, "_kind", kind)
+    object.__setattr__(expr, "type", result_type)
+    object.__setattr__(expr, "_args", args)
+    object.__setattr__(expr, "_value", value)
+    object.__setattr__(expr, "_owner", owner)
+    return expr
 
 
 def _require(value, expected=None):
@@ -101,7 +102,7 @@ def _node(kind, result_type, args):
             if owner is not None and owner is not arg._owner:
                 raise ValueError("Expressions belong to different machines")
             owner = arg._owner
-    return _expression(kind, result_type, tuple(args), _owner=owner)
+    return _expression(kind, result_type, tuple(args), owner=owner)
 
 
 def real_lit(value):
@@ -114,13 +115,13 @@ def real_lit(value):
         if math.isnan(value):
             return NAN
         return -INF if value < 0 else INF
-    return _expression("literal", "real", _value=value)
+    return _expression("literal", "real", value=value)
 
 
 def bool_lit(value):
     if not isinstance(value, bool):
         raise TypeError("bool_lit() expects True or False")
-    return _expression("literal", "bool", _value=value)
+    return _expression("literal", "bool", value=value)
 
 
 def ite(condition, then, otherwise):
@@ -171,7 +172,7 @@ def _trig_units(name, u, x):
     if not 1 <= u <= 2**32 - 1:
         raise ValueError("Units per turn must be between 1 and 2**32 - 1")
     _require(x, "real")
-    return _expression(name, "real", (x,), _value=u, _owner=x._owner)
+    return _expression(name, "real", (x,), value=u, owner=x._owner)
 
 
 def sinu(u, x):
@@ -236,9 +237,9 @@ Expression.__rand__ = _reverse(and_)
 Expression.__ror__ = _reverse(or_)
 Expression.__rxor__ = _reverse(xor)
 
-PI = _expression("constant", "real", _value="PI")
-E = _expression("constant", "real", _value="E")
-INF = _expression("constant", "real", _value="INF")
-NAN = _expression("constant", "real", _value="NAN")
+PI = _expression("constant", "real", value="PI")
+E = _expression("constant", "real", value="E")
+INF = _expression("constant", "real", value="INF")
+NAN = _expression("constant", "real", value="NAN")
 __all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne",
            "sinu", "cosu", "tanu", "PI", "E", "INF", "NAN", *_SIGNATURES]

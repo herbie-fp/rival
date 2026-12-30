@@ -237,7 +237,7 @@ class Machine:
             raise ValueError(f"Variable name {name!r} is reserved for a constant")
         if name in self.variables:
             raise ValueError(f"Variable name {name!r} is declared more than once")
-        variable = _expression("var", var_type, _value=name, _owner=self._identity)
+        variable = _expression("var", var_type, value=name, owner=self._identity)
         variables = [*self._vars, variable]
         # Keep apply's input signature current even when a variable is declared
         # after the first output. Empty machines still allocate nothing native.
