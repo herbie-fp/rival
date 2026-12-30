@@ -63,8 +63,13 @@ Recompilation preserves the enabled setting but clears native profiling history.
 
 ## Expressions and explicit literals
 
-Expressions are immutable and checked for type and machine ownership as they
-are built. Mixing variables from different machines is an error. Constant-only
+Use variables, literals, and operations to create expressions. Use
+`r.Expression` for type annotations and `isinstance()` checks. Direct
+construction raises `TypeError`. Expressions are immutable, so both
+`copy.copy()` and `copy.deepcopy()` return the original expression.
+
+Rival checks types and machine ownership as expressions are built.
+Mixing variables from different machines is an error. Constant-only
 expressions can be reused in any machine.
 
 Python values are never implicitly converted into expression nodes:

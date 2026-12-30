@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from decimal import Decimal
 from fractions import Fraction
+from functools import partial
 
 
 def _integer_text(value: int) -> str:
@@ -17,15 +18,31 @@ def _fraction_text(value: Fraction) -> str:
     return f"{_integer_text(value.numerator)}/{_integer_text(value.denominator)}"
 
 
+_CONSTRUCTION_TOKEN = object()
+
+
 @dataclass(frozen=True, eq=False, repr=False)
 class Expression:
+    """An immutable symbolic value created by Rival operations and machines."""
+
     _kind: str
     type: str
     _args: tuple = ()
     _value: object = None
     _owner: object = None
+    _token: InitVar[object] = None
 
     __hash__ = None
+
+    def __post_init__(self, _token):
+        if _token is not _CONSTRUCTION_TOKEN:
+            raise TypeError("Use Rival literals, variables, or operations to create expressions")
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
 
     def __bool__(self):
         raise TypeError("Symbolic expressions have no Python truth value; use &, |, ~, "
@@ -64,6 +81,10 @@ class Expression:
         return round(self)
 
 
+# InitVar keeps the token off instances, so dataclasses.replace cannot reuse it.
+_expression = partial(Expression, _token=_CONSTRUCTION_TOKEN)
+
+
 def _require(value, expected=None):
     if not isinstance(value, Expression):
         raise TypeError("Expected a Rival expression; wrap Python values in real_lit() or bool_lit()")
@@ -80,7 +101,7 @@ def _node(kind, result_type, args):
             if owner is not None and owner is not arg._owner:
                 raise ValueError("Expressions belong to different machines")
             owner = arg._owner
-    return Expression(kind, result_type, tuple(args), _owner=owner)
+    return _expression(kind, result_type, tuple(args), _owner=owner)
 
 
 def real_lit(value):
@@ -93,13 +114,13 @@ def real_lit(value):
         if math.isnan(value):
             return NAN
         return -INF if value < 0 else INF
-    return Expression("literal", "real", _value=value)
+    return _expression("literal", "real", _value=value)
 
 
 def bool_lit(value):
     if not isinstance(value, bool):
         raise TypeError("bool_lit() expects True or False")
-    return Expression("literal", "bool", _value=value)
+    return _expression("literal", "bool", _value=value)
 
 
 def ite(condition, then, otherwise):
@@ -150,7 +171,7 @@ def _trig_units(name, u, x):
     if not 1 <= u <= 2**32 - 1:
         raise ValueError("Units per turn must be between 1 and 2**32 - 1")
     _require(x, "real")
-    return Expression(name, "real", (x,), _value=u, _owner=x._owner)
+    return _expression(name, "real", (x,), _value=u, _owner=x._owner)
 
 
 def sinu(u, x):
@@ -215,9 +236,9 @@ Expression.__rand__ = _reverse(and_)
 Expression.__ror__ = _reverse(or_)
 Expression.__rxor__ = _reverse(xor)
 
-PI = Expression("constant", "real", _value="PI")
-E = Expression("constant", "real", _value="E")
-INF = Expression("constant", "real", _value="INF")
-NAN = Expression("constant", "real", _value="NAN")
+PI = _expression("constant", "real", _value="PI")
+E = _expression("constant", "real", _value="E")
+INF = _expression("constant", "real", _value="INF")
+NAN = _expression("constant", "real", _value="NAN")
 __all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne",
            "sinu", "cosu", "tanu", "PI", "E", "INF", "NAN", *_SIGNATURES]

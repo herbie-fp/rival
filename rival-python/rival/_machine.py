@@ -10,7 +10,7 @@ from fractions import Fraction
 from threading import Lock
 
 from . import _ffi as ffi
-from ._expressions import Expression, _fraction_text, _integer_text, _require
+from ._expressions import Expression, _expression, _fraction_text, _integer_text, _require
 
 
 class _DType(Enum):
@@ -237,7 +237,7 @@ class Machine:
             raise ValueError(f"Variable name {name!r} is reserved for a constant")
         if name in self.variables:
             raise ValueError(f"Variable name {name!r} is declared more than once")
-        variable = Expression("var", var_type, _value=name, _owner=self._identity)
+        variable = _expression("var", var_type, _value=name, _owner=self._identity)
         variables = [*self._vars, variable]
         # Keep apply's input signature current even when a variable is declared
         # after the first output. Empty machines still allocate nothing native.

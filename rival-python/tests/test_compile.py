@@ -3,7 +3,7 @@ import gc
 import math
 import operator
 import unittest
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal
 from fractions import Fraction
 from unittest.mock import patch
@@ -221,6 +221,30 @@ class ExpressionTest(unittest.TestCase):
                            lambda: x if a else y):
                 with self.assertRaisesRegex(TypeError, "truth value"):
                     action()
+
+    def test_expression_construction_is_internal(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            self.assertIsInstance(x, r.Expression)
+            with self.assertRaises(TypeError):
+                r.Expression("literal", "bool", _value=2)
+            with self.assertRaises(TypeError):
+                r.Expression("neg", "real", (x,))
+            with self.assertRaises(TypeError):
+                replace(x, _owner=None)
+
+    def test_expression_copies_preserve_ownership(self):
+        with r.machine() as first, r.machine() as second:
+            x = first.real_var("x")
+            other = second.real_var("x")
+            expr = x + r.real_lit(1)
+            for copier in (copy.copy, copy.deepcopy):
+                self.assertIs(copier(x), x)
+                self.assertIs(copier(expr), expr)
+                first.add(copier(expr) + x, dtype=r.float64)
+                with self.assertRaisesRegex(ValueError, "different machine"):
+                    copier(expr) + other
+            self.assertEqual(first.apply(2), (5., 5.))
 
     def test_ownership_and_reusable_constants(self):
         with r.machine() as first, r.machine() as second:
