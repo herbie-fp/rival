@@ -26,6 +26,14 @@ class LibraryLoadingTest(unittest.TestCase):
                 ffi._load_mpfr()
                 load.assert_called_once_with(mpfr)
 
+    def test_windows_resolves_versioned_mpfr_on_path(self):
+        dll = r"C:\msys64\mingw64\bin\libmpfr-6.dll"
+        with patch("platform.system", return_value="Windows"), \
+             patch("ctypes.util.find_library", side_effect={"libmpfr-6.dll": dll}.get), \
+             patch("ctypes.CDLL") as load:
+            ffi._load_mpfr()
+            load.assert_called_once_with(dll)
+
     def test_unknown_platform_has_no_linux_fallback(self):
         with patch("platform.system", return_value="FreeBSD"), patch.dict(os.environ, clear=True), \
              patch("ctypes.util.find_library", return_value=None), patch("ctypes.CDLL") as load:

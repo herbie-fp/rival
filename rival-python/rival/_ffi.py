@@ -177,6 +177,9 @@ def _load_mpfr():
 
     for name in dict.fromkeys(candidates):
         try:
+            # Windows CDLL does not search PATH for bare DLL names.
+            if system == "Windows" and not os.path.isabs(name):
+                name = C.util.find_library(name) or name
             return C.CDLL(name)
         except OSError as exc:
             last_error = exc
