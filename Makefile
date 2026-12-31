@@ -1,15 +1,16 @@
+PYTHON ?= python3
 PKG_DIR := rival-racket
 PKG_NAME := rival
 FFI_MANIFEST := rival-ffi/Cargo.toml
 
-PLATFORM := $(shell racket -e "(display (path->string (system-library-subpath false)))" | tr '\\\\' '/')
-LIB_NAME := $(shell racket -e "(display (string-append (if (eq? (system-type) 'windows) \"rival_ffi\" \"librival_ffi\") (bytes->string/utf-8 (system-type 'so-suffix))))")
+PLATFORM = $(shell racket -e "(display (path->string (system-library-subpath false)))" | tr '\\\\' '/')
+LIB_NAME = $(shell racket -e "(display (string-append (if (eq? (system-type) 'windows) \"rival_ffi\" \"librival_ffi\") (bytes->string/utf-8 (system-type 'so-suffix))))")
 
-FFI_BUILD := rival-ffi/target/release/$(LIB_NAME)
-PKG_NATIVE_DIR := $(PKG_DIR)/private/native/$(PLATFORM)
-PKG_NATIVE_LIB := $(PKG_NATIVE_DIR)/$(LIB_NAME)
+FFI_BUILD = rival-ffi/target/release/$(LIB_NAME)
+PKG_NATIVE_DIR = $(PKG_DIR)/private/native/$(PLATFORM)
+PKG_NATIVE_LIB = $(PKG_NATIVE_DIR)/$(LIB_NAME)
 
-.PHONY: build package install uninstall clean nightly
+.PHONY: build package install install-python uninstall clean nightly
 
 build:
 	cargo build --release --manifest-path=$(FFI_MANIFEST)
@@ -24,6 +25,9 @@ package: build
 install: build
 	raco pkg remove --user --batch --force --no-docs $(PKG_NAME) && echo "Warning: uninstalling $(PKG_NAME) and reinstalling local version" || :
 	raco pkg install --user --batch --auto -D --type dir --link --name $(PKG_NAME) $(PKG_DIR)
+
+install-python:
+	$(PYTHON) -m pip install ./rival-python
 
 uninstall:
 	raco pkg remove --user --batch --force --no-docs $(PKG_NAME) || :
