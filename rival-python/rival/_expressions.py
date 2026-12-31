@@ -137,7 +137,8 @@ def _function(name, op: Op):
         return _node(name, result, args)
 
     operation.__name__ = name
-    operation.__doc__ = f"Construct a symbolic {name} expression ({', '.join(types)}) -> {result}."
+    signature = ", ".join(t or "real or bool" for t in types)
+    operation.__doc__ = f"Construct a symbolic {name} expression ({signature}) -> {result}."
     return operation
 
 

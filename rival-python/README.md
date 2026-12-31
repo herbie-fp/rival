@@ -166,6 +166,9 @@ Library functions include `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
 `fma`, and `error`. Boolean operations are also available as `r.and_`,
 `r.or_`, `r.not_`, and `r.xor`.
 
+`r.error(expr)` accepts real and boolean expressions. For example,
+`r.error(r.assert_(b))` returns true when the boolean condition `b` is false.
+
 Use `r.sinu(u, x)`, `r.cosu(u, x)`, or `r.tanu(u, x)` for angles measured
 in `u` units per turn. Pass a Python integer from 1 through `2**32 - 1` for
 `u` and a real expression for `x`. For example, `r.sinu(360, x)` takes degrees.

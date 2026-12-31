@@ -382,6 +382,15 @@ class ExpressionTest(unittest.TestCase):
             with self.assertRaises(r.InvalidInputError):
                 machine.apply(0)
 
+    def test_error_accepts_boolean_and_real_expressions(self):
+        with r.machine() as machine:
+            b = machine.bool_var("b")
+            x = machine.real_var("x")
+            machine.add(r.error(r.assert_(b)), dtype=r.bool)
+            machine.add(r.error(r.sqrt(x)), dtype=r.bool)
+            self.assertEqual(machine.apply(False, 1), (True, False))
+            self.assertEqual(machine.apply(True, -1), (False, True))
+
     def test_trig_units(self):
         with r.machine() as machine:
             x = machine.real_var("x")

@@ -13,7 +13,8 @@ class Op:
     native: Callable
     code: int
     # Omit inputs and result for operations with custom Python constructors.
-    inputs: Optional[tuple[str, ...]] = None
+    # A None entry accepts either real or boolean expressions.
+    inputs: Optional[tuple[Optional[str], ...]] = None
     result: Optional[str] = None
     method: Optional[str] = None
     infix: Optional[str] = None
@@ -74,7 +75,7 @@ OPS = {
     "trunc": unary(33),
     "not_": Op(ffi.expr_unary, 34, ("bool",), "bool", "__invert__"),
     "assert_": Op(ffi.expr_unary, 35, ("bool",), "bool"),
-    "error": Op(ffi.expr_unary, 36, ("real",), "bool"),
+    "error": Op(ffi.expr_unary, 36, (None,), "bool"),
 
     "cosu": Op(ffi.expr_unary_param, 0),
     "sinu": Op(ffi.expr_unary_param, 1),
