@@ -13,6 +13,14 @@ from rival import _ffi as ffi
 
 
 class MachineTest(unittest.TestCase):
+    def test_compile_rejects_unsupported_literal_type(self):
+        from rival._expressions import _expression
+
+        literal = _expression("literal", "real", value=Decimal("0.1"))
+        with r.machine() as machine:
+            with self.assertRaisesRegex(TypeError, "Unsupported literal type: Decimal"):
+                machine.add(literal, dtype=r.float64)
+
     def test_float64_rounds_to_nearest_even(self):
         with r.machine() as machine:
             x = machine.real_var("x")
@@ -63,10 +71,10 @@ class MachineTest(unittest.TestCase):
             x = machine.real_var("x")
             machine.add(x + r.real_lit(1), dtype=r.float64)
             self.assertEqual(machine.apply(2), 3.)
-            old_handle = machine._compiled._handle
+            old_native_machine = machine._compiled._native_machine
             machine.add(r.ceil(r.sin(x)), dtype=r.float64)
             self.assertEqual(new.call_count, 2)
-            free.assert_called_once_with(old_handle)
+            free.assert_called_once_with(old_native_machine)
             self.assertEqual(machine.apply(2), (3., 1))
             machine.close()
             machine.close()
@@ -173,6 +181,35 @@ class MachineTest(unittest.TestCase):
             names = [record["instruction"] for record in machine.profiling_info]
             self.assertIn("adjust", names)
             self.assertIn("Gt", names)
+
+    def test_initialization_failure_frees_new_machine(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            machine.add(x, dtype=r.float64)
+            for step in ("instruction_names", "set_profiling"):
+                with self.subTest(step=step), patch.object(ffi, step, return_value=-3), \
+                     patch.object(ffi, "machine_free", wraps=ffi.machine_free) as free:
+                    with self.assertRaises(r.MisuseError):
+                        machine.add(r.sin(x), dtype=r.float64)
+                    free.assert_called_once()
+                    self.assertEqual(machine.apply(2), 2.0)
+
+    def test_profiling_reuses_storage_and_names(self):
+        with r.machine(profile_capacity=1) as machine, \
+             patch.object(ffi, "instruction_names", wraps=ffi.instruction_names) as names, \
+             patch.object(ffi, "profiler_executions", wraps=ffi.profiler_executions) as read:
+            machine.add(r.sin(machine.real_var("x")), dtype=r.float64)
+            machine.profiling_enabled = True
+            machine.apply(2)
+            names.assert_called_once()
+            self.assertEqual(len(machine._compiled._records), 1)
+            snapshot = machine.profiling_info
+            machine.reset_profiling()
+            self.assertEqual(machine.profiling_info, [])
+            self.assertEqual(len(snapshot), 1)
+            names.assert_called_once()
+            self.assertEqual(read.call_count, 2)
+            self.assertIs(read.call_args_list[0].args[1], read.call_args_list[1].args[1])
 
     def test_profiling_survives_recompilation_with_fresh_history(self):
         with r.machine() as machine:

@@ -9,6 +9,20 @@ from rival._machine import _encode_input
 
 
 class InputsTest(unittest.TestCase):
+    def test_reuse_buffers_across_input_types(self):
+        with r.machine() as m:
+            x, y = m.real_vars("x", "y")
+            m.add(x, dtype=r.float64)
+            m.add(y, dtype=r.float64)
+            args, out = m._compiled._args, m._compiled._out
+            self.assertEqual(m.apply("1.5", Fraction(1, 4)), (1.5, 0.25))
+            with self.assertRaises(r.MisuseError):
+                m.apply(3, "invalid")
+            self.assertEqual(m.apply(Fraction(1, 2), "4"), (0.5, 4.0))
+            self.assertEqual(m.apply(7, -2.5), (7.0, -2.5))
+            self.assertIs(m._compiled._args, args)
+            self.assertIs(m._compiled._out, out)
+
     def test_tags_and_boundaries(self):
         cases = [
             (False, 2), (True, 2), (1.25, 1), ("1/3", 0),

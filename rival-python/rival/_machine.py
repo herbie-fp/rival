@@ -7,6 +7,7 @@ import keyword
 import math
 from enum import Enum
 from fractions import Fraction
+from itertools import islice
 from threading import Lock
 
 from . import _ffi as ffi
@@ -39,10 +40,12 @@ def _compile_expr(node: Expression, builder: int, memo: dict) -> int:
             handle = ffi.expr_real_text(builder, value.encode())
             if handle == ffi.INVALID_EXPR:
                 raise ValueError(f"Invalid real literal: {value!r}")
-        else:
+        elif isinstance(value, Fraction):
             handle = ffi.expr_bigrational(
                 builder, _integer_text(value.numerator).encode(),
                 _integer_text(value.denominator).encode())
+        else:
+            raise TypeError(f"Unsupported literal type: {type(value).__name__}")
     elif kind == "var":
         handle = ffi.expr_var(builder, node._value.encode())
     elif kind == "constant":
@@ -117,15 +120,24 @@ def _encode_input(value: object) -> tuple[ffi.RivalInput, object]:
 class _CompiledMachine:
     """A compiled Rival expression set. Close it when finished."""
 
-    def __init__(self, handle, input_types, dtypes):
-        self._handle = handle
+    def __init__(self, native_machine, input_types, dtypes, profile_capacity):
+        self._native_machine = native_machine
         self.input_types = input_types
         self.dtypes = dtypes
+        # Machine holds its lock through input encoding and output conversion.
+        self._args = (ffi.RivalInput * len(input_types))()
+        self._out = (C.c_void_p * len(dtypes))()
+        self._records = (ffi.Execution * profile_capacity)()
+
+        names_ptr = C.POINTER(C.c_char_p)()
+        name_count = C.c_size_t()
+        ffi.check(ffi.instruction_names(self._native_machine, C.byref(names_ptr), C.byref(name_count)))
+        self._instruction_names = [names_ptr[i].decode("utf-8") for i in range(name_count.value)]
 
     def close(self) -> None:
-        if self._handle:
-            ffi.machine_free(self._handle)
-            self._handle = None
+        if self._native_machine:
+            ffi.machine_free(self._native_machine)
+            self._native_machine = None
 
     def apply(self, *point: object):
         if len(point) != len(self.input_types):
@@ -137,9 +149,10 @@ class _CompiledMachine:
 
         # Keep text buffers and rational cells alive until the native call returns.
         encoded = [_encode_input(value) for value in point]
-        args = (ffi.RivalInput * len(encoded))(*(item for item, _ in encoded))
-        out = (C.c_void_p * len(self.dtypes))()
-        status = ffi.apply_any(self._handle, args, len(args), None, ffi.REQUIRE_ALL, out, len(out))
+        args, out = self._args, self._out
+        for i, (item, _) in enumerate(encoded):
+            args[i] = item
+        status = ffi.apply_any(self._native_machine, args, len(args), None, ffi.REQUIRE_ALL, out, len(out))
         ffi.check(status)
         values = tuple(
             not ffi.mpfr_zero_p(ptr) if dtype is _DType.bool
@@ -149,34 +162,29 @@ class _CompiledMachine:
         return values[0] if len(values) == 1 else values
 
     def set_profiling(self, enabled: bool) -> None:
-        ffi.check(ffi.set_profiling(self._handle, enabled))
+        ffi.check(ffi.set_profiling(self._native_machine, enabled))
 
     @property
     def profiling_info(self) -> list[dict[str, object]]:
         """Return a snapshot of recorded instruction executions."""
-        names_ptr = C.POINTER(C.c_char_p)()
-        name_count = C.c_size_t()
-        ffi.check(ffi.instruction_names(self._handle, C.byref(names_ptr), C.byref(name_count)))
-        names = [names_ptr[i].decode("utf-8") for i in range(name_count.value)]
-
+        names = self._instruction_names
+        records = self._records
         count = C.c_size_t()
-        ffi.check(ffi.profiler_executions(self._handle, None, 0, C.byref(count)))
-        records = (ffi.Execution * count.value)()
-        ffi.check(ffi.profiler_executions(self._handle, records, len(records), C.byref(count)))
+        ffi.check(ffi.profiler_executions(self._native_machine, records, len(records), C.byref(count)))
         return [
             {"instruction": "adjust" if record.instruction_idx == -1 else names[record.instruction_idx],
              "precision": record.precision,
              "time_ms": record.time_ms,
              "iteration": record.iteration}
-            for record in records[:count.value]
+            for record in islice(records, count.value)
         ]
 
     def reset_profiling(self) -> None:
         """Clear recorded instruction executions."""
-        ffi.check(ffi.profiler_reset(self._handle))
+        ffi.check(ffi.profiler_reset(self._native_machine))
 
 
-def _compile(variables, outputs, max_precision, profile_capacity):
+def _compile(variables, outputs, max_precision, profile_capacity, profiling):
     """Build a fresh evaluator without changing the public machine."""
     input_types = {var._value: var.type for var in variables}
     dtypes = tuple(dtype for _, dtype in outputs)
@@ -194,8 +202,13 @@ def _compile(variables, outputs, max_precision, profile_capacity):
         handle_array = (C.c_uint32 * len(handles))(*handles)
         types = (C.c_uint32 * len(dtypes))(*(dtype.value for dtype in dtypes))
         ffi.check(ffi.machine_new(builder, handle_array, types, len(handles), options, C.byref(machine)))
-        return _CompiledMachine(machine.value, input_types, dtypes)
+        compiled = _CompiledMachine(machine.value, input_types, dtypes, profile_capacity)
+        compiled.set_profiling(profiling)
+        machine = None  # compiled now owns the native machine.
+        return compiled
     finally:
+        if machine:
+            ffi.machine_free(machine.value)
         if options:
             ffi.options_free(options)
         ffi.builder_free(builder)
@@ -239,7 +252,7 @@ class Machine:
         variables = [*self._vars, variable]
         # Keep apply's input signature current even when a variable is declared
         # after the first output. Empty machines still allocate nothing native.
-        if self._outputs:
+        if self._compiled is not None:
             self._recompile(variables, self._outputs)
         self._vars = variables
         return variable
@@ -263,12 +276,9 @@ class Machine:
             return tuple(self._declare_variable(name, "bool") for name in names)
 
     def _recompile(self, variables, outputs):
-        replacement = _compile(variables, outputs, self._max_precision, self._profile_capacity)
-        try:
-            replacement.set_profiling(self._profiling)
-        except BaseException:
-            replacement.close()
-            raise
+        replacement = _compile(
+            variables, outputs, self._max_precision, self._profile_capacity, self._profiling,
+        )
         previous = self._compiled
         self._compiled = replacement
         if previous is not None:
