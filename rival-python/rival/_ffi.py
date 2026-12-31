@@ -12,31 +12,6 @@ INVALID_EXPR = 0xFFFFFFFF
 REQUIRE_ALL = 0
 MPFR_RNDN = 0  # Round to nearest, ties to even.
 
-# Python expression names mapped to the operation codes in rival-ffi/src/expr.rs.
-UNARY = {
-    "neg": 0, "abs": 1, "sqrt": 2, "cbrt": 3, "pow2": 4,
-    "exp": 5, "exp2": 6, "expm1": 7, "log": 8, "log2": 9,
-    "log10": 10, "log1p": 11, "logb": 12, "sin": 13, "cos": 14,
-    "tan": 15, "asin": 16, "acos": 17, "atan": 18, "sinh": 19,
-    "cosh": 20, "tanh": 21, "asinh": 22, "acosh": 23, "atanh": 24,
-    "erf": 25, "erfc": 26, "lgamma": 27, "tgamma": 28, "rint": 29,
-    "round": 30, "ceil": 31, "floor": 32, "trunc": 33, "not_": 34,
-    "assert_": 35, "error": 36,
-}
-UNARY_PARAM = {
-    "cosu": 0, "sinu": 1, "tanu": 2,
-}
-BINARY = {
-    "add": 0, "sub": 1, "mul": 2, "div": 3, "pow": 4,
-    "hypot": 5, "fmin": 6, "fmax": 7, "fdim": 8, "copysign": 9,
-    "fmod": 10, "remainder": 11, "atan2": 12, "and_": 13, "or_": 14,
-    "eq": 15, "ne": 16, "xor": 16, "lt": 17, "le": 18,
-    "gt": 19, "ge": 20,
-}
-TERNARY = {
-    "fma": 0, "ite": 1,
-}
-
 
 class RivalError(RuntimeError):
     """Base class for errors returned by the native Rival library."""

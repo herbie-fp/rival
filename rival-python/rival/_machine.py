@@ -10,6 +10,7 @@ from fractions import Fraction
 from threading import Lock
 
 from . import _ffi as ffi
+from ._ops import OPS
 from ._expressions import Expression, _expression, _fraction_text, _integer_text, _require
 
 
@@ -51,14 +52,11 @@ def _compile_expr(node: Expression, builder: int, memo: dict) -> int:
             handle = ffi.CONSTANTS[node._value](builder)
     else:
         args = [_compile_expr(arg, builder, memo) for arg in node._args]
-        if kind in ffi.UNARY:
-            handle = ffi.expr_unary(builder, ffi.UNARY[kind], *args)
-        elif kind in ffi.UNARY_PARAM:
-            handle = ffi.expr_unary_param(builder, ffi.UNARY_PARAM[kind], node._value, *args)
-        elif kind in ffi.BINARY:
-            handle = ffi.expr_binary(builder, ffi.BINARY[kind], *args)
-        else:
-            handle = ffi.expr_ternary(builder, ffi.TERNARY[kind], *args)
+        op = OPS[kind]
+        # Parameterized operations take their integer parameter before the expression.
+        if node._value is not None:
+            args.insert(0, node._value)
+        handle = op.native(builder, op.code, *args)
     if handle == ffi.INVALID_EXPR:
         raise ValueError(f"Could not compile expression: {node}")
     memo[key] = handle

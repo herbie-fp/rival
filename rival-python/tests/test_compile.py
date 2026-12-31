@@ -349,6 +349,16 @@ class ExpressionTest(unittest.TestCase):
             with self.assertRaises(TypeError):
                 math.sin(x)
 
+    def test_reflected_operator_order_and_display(self):
+        with r.machine() as machine:
+            x, y = machine.real_vars("x", "y")
+            expressions = (y.__rsub__(x), y.__rtruediv__(x), y.__rpow__(x))
+            self.assertEqual([repr(expr) for expr in expressions],
+                             ["(x - y)", "(x / y)", "pow(x, y)"])
+            for expr in expressions:
+                machine.add(expr, dtype=r.float64)
+            self.assertEqual(machine.apply(3, 2), (1., 1.5, 9.))
+
     def test_assert_expression(self):
         with r.machine() as machine:
             x = machine.real_var("x")

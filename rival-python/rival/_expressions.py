@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
+from ._ops import OPS, Op
+
 
 def _integer_text(value: int) -> str:
     # Decimal formats huge integers without Python's int-to-string digit limit.
@@ -50,16 +52,14 @@ class Expression:
                 return _fraction_text(self._value)
         if self._kind in ("var", "literal", "constant"):
             return str(self._value)
-        if self._kind in ("sinu", "cosu", "tanu"):
+        if self._value is not None:
             return f"{self._kind}({self._value}, {self._args[0]})"
         if self._kind == "ite":
             condition, yes, no = self._args
             return f"(if {condition} then {yes} else {no})"
-        symbols = {"add": "+", "sub": "-", "mul": "*", "div": "/",
-                   "eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">",
-                   "ge": ">=", "and_": "&", "or_": "|", "xor": "^"}
-        if self._kind in symbols:
-            return f"({self._args[0]} {symbols[self._kind]} {self._args[1]})"
+        symbol = OPS[self._kind].infix
+        if symbol:
+            return f"({self._args[0]} {symbol} {self._args[1]})"
         return f"{self._kind}({', '.join(map(str, self._args))})"
 
     def ite(self, then, otherwise):
@@ -131,24 +131,8 @@ def ite(condition, then, otherwise):
     return _node("ite", then.type, (condition, then, otherwise))
 
 
-# Function names and their logical signatures. Native operation mapping lives in
-# _ffi, so constructing an expression does not allocate native resources.
-_REAL_UNARY = (
-    "neg abs sqrt cbrt pow2 exp exp2 expm1 log log2 log10 log1p logb "
-    "sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh erf erfc "
-    "lgamma tgamma rint round ceil floor trunc"
-).split()
-_REAL_BINARY = "add sub mul div pow hypot fmin fmax fdim copysign fmod remainder atan2".split()
-_SIGNATURES = {name: (("real",), "real") for name in _REAL_UNARY}
-_SIGNATURES.update({name: (("real", "real"), "real") for name in _REAL_BINARY})
-_SIGNATURES.update({name: (("real", "real"), "bool") for name in ("lt", "le", "gt", "ge")})
-_SIGNATURES.update({name: (("bool", "bool"), "bool") for name in ("and_", "or_", "xor")})
-_SIGNATURES.update(not_=(("bool",), "bool"), error=(("real",), "bool"),
-                   assert_=(("bool",), "bool"), fma=(("real", "real", "real"), "real"))
-
-
-def _function(name, signature):
-    types, result = signature
+def _function(name, op: Op):
+    types, result = op.inputs, op.result
 
     def operation(*args):
         if len(args) != len(types):
@@ -160,10 +144,6 @@ def _function(name, signature):
     operation.__name__ = name
     operation.__doc__ = f"Construct a symbolic {name} expression ({', '.join(types)}) -> {result}."
     return operation
-
-
-for _name, _signature in _SIGNATURES.items():
-    globals()[_name] = _function(_name, _signature)
 
 
 def _trig_units(name, u, x):
@@ -208,38 +188,19 @@ def _reverse(operation):
     return reflected
 
 
-Expression.__add__ = add
-Expression.__sub__ = sub
-Expression.__mul__ = mul
-Expression.__truediv__ = div
-Expression.__pow__ = pow
-Expression.__abs__ = abs
-Expression.__neg__ = neg
+for _name, _op in OPS.items():
+    if _op.inputs is not None:
+        globals()[_name] = _function(_name, _op)
+    if _op.method:
+        _operation = globals()[_name]
+        setattr(Expression, _op.method, _operation)
+        if _op.reflected:
+            _reflected = "__r" + _op.method[2:]
+            setattr(Expression, _reflected, _reverse(_operation))
 
-Expression.__invert__ = not_
-Expression.__and__ = and_
-Expression.__or__ = or_
-Expression.__xor__ = xor
-
-Expression.__eq__ = eq
-Expression.__ne__ = ne
-Expression.__lt__ = lt
-Expression.__le__ = le
-Expression.__gt__ = gt
-Expression.__ge__ = ge
-
-Expression.__radd__ = _reverse(add)
-Expression.__rsub__ = _reverse(sub)
-Expression.__rmul__ = _reverse(mul)
-Expression.__rtruediv__ = _reverse(div)
-Expression.__rpow__ = _reverse(pow)
-Expression.__rand__ = _reverse(and_)
-Expression.__ror__ = _reverse(or_)
-Expression.__rxor__ = _reverse(xor)
 
 PI = _expression("constant", "real", value="PI")
 E = _expression("constant", "real", value="E")
 INF = _expression("constant", "real", value="INF")
 NAN = _expression("constant", "real", value="NAN")
-__all__ = ["Expression", "real_lit", "bool_lit", "ite", "eq", "ne",
-           "sinu", "cosu", "tanu", "PI", "E", "INF", "NAN", *_SIGNATURES]
+__all__ = ["Expression", "real_lit", "bool_lit", "PI", "E", "INF", "NAN", *OPS]
