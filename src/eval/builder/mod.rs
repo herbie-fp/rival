@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use indexmap::IndexMap;
 use rug::{Float, Rational};
 
+use super::input::{Input, ParseIvalError};
 use super::instructions::{
     BinaryOp, ConstantOp, InstructionData, TernaryOp, UnaryOp, UnaryParamOp,
 };
@@ -116,6 +117,26 @@ impl ExpressionBuilder {
     /// Add a floating-point literal.
     pub fn literal(&mut self, value: Float) -> Expression {
         self.insert(InstructionData::literal(value))
+    }
+
+    /// Add a numeric literal using the same grammar as real runtime inputs.
+    /// Accepts signed ASCII decimals with optional exponents, integer fractions,
+    /// inf, infinity and NaN. Whitespace may surround the literal or the
+    /// fraction bar. Zero retains its sign.
+    pub fn real_text(&mut self, text: &str) -> Result<Expression, ParseIvalError> {
+        Ok(match Input::parse_text(text)? {
+            Input::Rational(value) => self.rational(value),
+            Input::F64(value) if value.is_infinite() => {
+                let inf = self.infinity();
+                if value.is_sign_negative() {
+                    self.neg(inf)
+                } else {
+                    inf
+                }
+            }
+            Input::F64(value) => self.literal(Float::with_val(f64::MANTISSA_DIGITS, value)),
+            _ => return Err(ParseIvalError),
+        })
     }
 
     /// Add an exact rational literal.

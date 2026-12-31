@@ -2,7 +2,11 @@
 
 use std::cmp::Ordering;
 
-use rug::{Float, Integer, Rational, float::Round, ops::AssignRound};
+use rug::{
+    Float, Integer, Rational,
+    float::Round,
+    ops::{AssignRound, Pow},
+};
 
 use crate::{ErrorFlags, Ival};
 
@@ -27,6 +31,22 @@ pub enum Input {
 }
 
 impl Input {
+    /// Validate text once and retain its value for precision refinement.
+    /// Numeric strings use the same syntax as [`crate::ExpressionBuilder::real_text`].
+    /// Nonzero decimal values allow a scale of up to 10,000,000 in either
+    /// direction after trimming trailing fractional zeros.
+    /// Untyped runtime inputs also accept `true` and `false` in any ASCII case.
+    pub fn parse_text(text: &str) -> Result<Self, ParseIvalError> {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("true") {
+            Ok(Self::Bool(true))
+        } else if text.eq_ignore_ascii_case("false") {
+            Ok(Self::Bool(false))
+        } else {
+            parse_number(text)
+        }
+    }
+
     fn precision(&self, working_precision: u32) -> u32 {
         match self {
             Self::Bool(_) => 2,
@@ -46,6 +66,7 @@ impl Input {
         out: &mut Ival,
     ) -> Result<(), ParseIvalError> {
         match self {
+            Self::Text(text) => Self::parse_text(text)?.assign_to_ival(precision, out),
             Self::Range(range) => {
                 let precision = range
                     .lower
@@ -100,6 +121,109 @@ impl InputRange {
     }
 }
 
+fn unsigned(text: &str) -> &str {
+    text.strip_prefix(['+', '-']).unwrap_or(text)
+}
+
+fn is_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn parse_integer(text: &str) -> Result<Integer, ParseIvalError> {
+    let text = text.trim();
+    if !is_digits(unsigned(text)) {
+        return Err(ParseIvalError);
+    }
+    text.parse().map_err(|_| ParseIvalError)
+}
+
+// Rational cannot represent negative zero.
+fn signed_zero(negative: bool) -> Input {
+    Input::F64(if negative { -0.0 } else { 0.0 })
+}
+
+fn parse_number(text: &str) -> Result<Input, ParseIvalError> {
+    let negative = text.starts_with('-');
+    if let Some((n, d)) = text.split_once('/') {
+        let n = parse_integer(n)?;
+        let d = parse_integer(d)?;
+        if d == 0 {
+            return Err(ParseIvalError);
+        }
+        if n == 0 {
+            return Ok(signed_zero(negative ^ (d < 0)));
+        }
+        return Ok(Input::Rational(Rational::from((n, d))));
+    }
+    let body = unsigned(text);
+    if body.eq_ignore_ascii_case("nan") {
+        return Ok(Input::F64(f64::NAN));
+    }
+    if body.eq_ignore_ascii_case("inf") || body.eq_ignore_ascii_case("infinity") {
+        return Ok(Input::F64(if negative {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }));
+    }
+
+    parse_decimal(body, negative)
+}
+
+// Bound the power of ten allocated for an exact decimal.
+const MAX_DECIMAL_SCALE: u32 = 10_000_000;
+
+fn parse_decimal(body: &str, negative: bool) -> Result<Input, ParseIvalError> {
+    let (mantissa, exponent) = body.split_once(['e', 'E']).unwrap_or((body, "0"));
+    if !is_digits(unsigned(exponent)) {
+        return Err(ParseIvalError);
+    }
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    // Supply the implicit leading zero in ".00" before trimming.
+    let whole = if whole.is_empty() && !fraction.is_empty() {
+        "0"
+    } else {
+        whole
+    };
+    let fraction = fraction.trim_end_matches('0');
+    let joined;
+    let significand = if fraction.is_empty() {
+        whole
+    } else {
+        joined = format!("{whole}{fraction}");
+        &joined
+    };
+    if !is_digits(significand) {
+        return Err(ParseIvalError);
+    }
+    let mut digits = significand.parse::<Integer>().map_err(|_| ParseIvalError)?;
+    if digits == 0 {
+        return Ok(signed_zero(negative));
+    }
+    if negative {
+        digits = -digits;
+    }
+    // A decimal represents the signed significand times 10^(exponent - fractional digits).
+    let scale = exponent
+        .parse::<i64>()
+        .map_err(|_| ParseIvalError)?
+        .checked_sub(fraction.len() as i64)
+        .ok_or(ParseIvalError)?;
+    let power = u32::try_from(scale.unsigned_abs()).map_err(|_| ParseIvalError)?;
+    if power > MAX_DECIMAL_SCALE {
+        return Err(ParseIvalError);
+    }
+    if scale == 0 {
+        return Ok(Input::Rational(Rational::from(digits)));
+    }
+    let factor = Integer::from(10).pow(power);
+    Ok(Input::Rational(if scale < 0 {
+        Rational::from((digits, factor))
+    } else {
+        Rational::from(digits * factor)
+    }))
+}
+
 fn assign_endpoint(
     input: &Input,
     out: &mut Float,
@@ -111,29 +235,7 @@ fn assign_endpoint(
         Input::Float(value) => out.assign_round(value, round),
         Input::Integer(value) => out.assign_round(value, round),
         Input::Rational(value) => out.assign_round(value, round),
-        Input::Text(value) => {
-            let value = value.trim();
-            match value {
-                "true" => out.assign_round(&true, round),
-                "false" => out.assign_round(&false, round),
-                _ if value.contains('/') => {
-                    let (numerator, denominator) = value.split_once('/').ok_or(ParseIvalError)?;
-                    let numerator = numerator
-                        .trim()
-                        .parse::<Integer>()
-                        .map_err(|_| ParseIvalError)?;
-                    let denominator = denominator
-                        .trim()
-                        .parse::<Integer>()
-                        .map_err(|_| ParseIvalError)?;
-                    if denominator == 0 {
-                        return Err(ParseIvalError);
-                    }
-                    out.assign_round(&Rational::from((numerator, denominator)), round)
-                }
-                _ => out.assign_round(Float::parse(value).map_err(|_| ParseIvalError)?, round),
-            }
-        }
+        Input::Text(value) => return assign_endpoint(&Input::parse_text(value)?, out, round),
         Input::Range(_) => return Err(ParseIvalError),
     })
 }
@@ -172,6 +274,73 @@ from_input!(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ExpressionBuilder;
+
+    #[test]
+    fn boolean_words_are_only_valid_as_inputs() {
+        let mut builder = ExpressionBuilder::new(["x"]);
+        for (text, expected) in [
+            (" true ", true),
+            ("false", false),
+            ("TRUE", true),
+            ("FALSE", false),
+            ("TrUe", true),
+            (" FaLsE ", false),
+        ] {
+            assert!(matches!(Input::parse_text(text), Ok(Input::Bool(b)) if b == expected));
+            assert!(builder.real_text(text).is_err());
+        }
+    }
+
+    #[test]
+    fn exact_decimal_and_fraction() {
+        for text in ["12.50e-2", " .125 ", "125e-3", "-1 / -8"] {
+            let Input::Rational(value) = Input::parse_text(text).unwrap() else {
+                panic!("{text}")
+            };
+            assert_eq!(value, Rational::from((1, 8)));
+        }
+        let Input::Rational(value) = Input::parse_text("-1.23e-2").unwrap() else {
+            panic!()
+        };
+        assert_eq!(value, Rational::from((-123, 10000)));
+    }
+
+    #[test]
+    fn rejects_malformed_text_on_both_paths() {
+        let mut builder = ExpressionBuilder::new(["x"]);
+        for text in [
+            "", ".", "1_0", "1__0", "1._0", "1 e2", "2/0", "--2", "1/2/3", "NaN1", "1@3",
+        ] {
+            assert!(builder.real_text(text).is_err(), "{text}");
+            assert!(Input::parse_text(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn decimal_scale_ignores_trailing_fractional_zeros() {
+        for text in ["1e10000000", "1.00e-10000000", "1.20e-9999999"] {
+            assert!(Input::parse_text(text).is_ok(), "{text}");
+        }
+        for text in [
+            "1e10000001",
+            "1.00e10000001",
+            "1e-10000001",
+            "1.2e-10000000",
+        ] {
+            assert!(Input::parse_text(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn large_exponents_remain_exact() {
+        let Input::Rational(value) = Input::parse_text("-1e-5000").unwrap() else {
+            panic!()
+        };
+        assert_eq!(value, Rational::from((-1, Integer::from(10).pow(5000))));
+        assert!(Input::parse_text("1e4294967296").is_err());
+        assert!(Input::parse_text("1e-9223372036854775808").is_err());
+    }
 
     #[test]
     fn mpfr_point_keeps_source_precision() {

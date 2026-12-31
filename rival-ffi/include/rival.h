@@ -248,6 +248,12 @@ RivalExpr rival_expr_var(RivalExprBuilder *builder, const char *name);
 
 RivalExpr rival_expr_f64(RivalExprBuilder *builder, double value);
 
+/**
+ * Build a real literal using the runtime numeric parser. Invalid text
+ * returns RIVAL_EXPR_INVALID.
+ */
+RivalExpr rival_expr_real_text(RivalExprBuilder *builder, const char *value);
+
 RivalExpr rival_expr_bigint(RivalExprBuilder *builder, const char *value);
 
 RivalExpr rival_expr_bigrational(RivalExprBuilder *builder,
