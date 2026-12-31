@@ -19,18 +19,20 @@ def native_target() -> tuple[str, str]:
         return f"{arch}-windows", "rival_ffi.dll"
     if system == "Darwin":
         return f"{arch}-apple-darwin", "librival_ffi.dylib"
-    return f"{arch}-unknown-linux-gnu", "librival_ffi.so"
+    if system == "Linux":
+        return f"{arch}-unknown-linux-gnu", "librival_ffi.so"
+    raise RuntimeError(f"Unsupported platform for Rival wheels: {system} {arch}")
 
 
 class BuildWithRust(build_py):
     def run(self):
+        target, filename = native_target()
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "--manifest-path", str(ROOT / "rival-ffi/Cargo.toml")],
             cwd=ROOT,
             check=True,
         )
         super().run()
-        target, filename = native_target()
         source = ROOT / "rival-ffi/target/release" / filename
         destination = Path(self.build_lib) / "rival/private/native" / target
         destination.mkdir(parents=True, exist_ok=True)

@@ -25,6 +25,13 @@ projectile-height model. It combines `r.PI`, exact decimal literals, overloaded
 arithmetic, `r.sin`, a boolean comparison, `.ite()`, and several output dtypes.
 Inputs are supplied positionally in the order `speed`, then `time`.
 
+## Native library selection
+
+Set `RIVAL_LIBRARY` to the path of a native Rival library before importing
+`rival` to select a specific build. An invalid override raises `ABIError`.
+If unset or empty, Rival looks for the packaged library first, then local
+release and debug builds, in that order.
+
 ## Machines and outputs
 
 This API replaces the previous string-based `Expr`, `Var`, and `compile` API.

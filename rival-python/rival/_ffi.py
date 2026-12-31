@@ -37,6 +37,10 @@ _ERRORS = {-1: InvalidInputError, -2: UnsamplableError, -3: MisuseError}
 
 
 def _library_path() -> Path:
+    override = os.environ.get("RIVAL_LIBRARY")
+    if override:
+        return Path(override).absolute()
+
     system = platform.system()
     machine = platform.machine().lower()
     arch = {"amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine, machine)
@@ -44,8 +48,10 @@ def _library_path() -> Path:
         subdir, filename = f"{arch}-windows", "rival_ffi.dll"
     elif system == "Darwin":
         subdir, filename = f"{arch}-apple-darwin", "librival_ffi.dylib"
-    else:
+    elif system == "Linux":
         subdir, filename = f"{arch}-unknown-linux-gnu", "librival_ffi.so"
+    else:
+        raise ABIError(f"No packaged Rival library for {system} {arch}. Set RIVAL_LIBRARY explicitly.")
     packaged = Path(__file__).parent / "private" / "native" / subdir / filename
     if packaged.is_file():
         return packaged
@@ -57,9 +63,6 @@ def _library_path() -> Path:
         built = source_root / "rival-ffi" / "target" / profile / filename
         if built.is_file():
             return built
-    env_path = os.environ.get("RIVAL_LIBRARY")
-    if env_path:
-        return Path(env_path)
     raise ABIError(f"Rival native library not found for {system} {arch}; looked for {packaged}")
 
 
@@ -153,11 +156,44 @@ apply_any = _fn(
     [_voidp, C.POINTER(RivalInput), _size, _voidp, _u32, C.POINTER(_voidp), _size],
 )
 
-_mpfr = C.CDLL(C.util.find_library("mpfr") or "libmpfr.so")
-mpfr_get_d = _mpfr.mpfr_get_d
+
+def _load_mpfr():
+    system = platform.system()
+    fallbacks = {
+        "Linux": ("libmpfr.so.6", "libmpfr.so"),
+        "Darwin": ("libmpfr.6.dylib", "libmpfr.dylib"),
+        "Windows": ("libmpfr-6.dll", "libmpfr.dll", "mpfr.dll"),
+    }
+    try:
+        found = C.util.find_library("mpfr")
+    except OSError as exc:
+        raise ABIError(f"Could not locate MPFR on {system}: {exc}") from exc
+
+    candidates = fallbacks.get(system, ())
+    if found:
+        candidates = (found, *candidates)
+    if not candidates:
+        raise ABIError(f"Could not locate MPFR on {system}")
+
+    for name in dict.fromkeys(candidates):
+        try:
+            return C.CDLL(name)
+        except OSError as exc:
+            last_error = exc
+    raise ABIError(
+        f"Could not load MPFR on {system}. Install the MPFR runtime library: {last_error}"
+    ) from last_error
+
+
+_mpfr = _load_mpfr()
+try:
+    mpfr_get_d = _mpfr.mpfr_get_d
+    mpfr_zero_p = _mpfr.mpfr_zero_p
+except AttributeError as exc:
+    raise ABIError(f"MPFR is missing a required symbol: {exc}") from exc
+
 mpfr_get_d.argtypes = [_voidp, C.c_int]
 mpfr_get_d.restype = C.c_double
-mpfr_zero_p = _mpfr.mpfr_zero_p
 mpfr_zero_p.argtypes = [_voidp]
 mpfr_zero_p.restype = C.c_int
 
