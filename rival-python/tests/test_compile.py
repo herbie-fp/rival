@@ -163,6 +163,17 @@ class MachineTest(unittest.TestCase):
                 machine.add(x)
             self.assertEqual(machine.output_count, 0)
 
+    def test_profiling_labels_precision_adjustments(self):
+        with r.machine() as machine:
+            x = machine.real_var("x")
+            machine.add(x > r.real_lit(1), dtype=r.bool)
+            machine.profiling_enabled = True
+            # Distinguishing this input from 1 requires another iteration.
+            self.assertTrue(machine.apply(1 + Fraction(1, 2**300)))
+            names = [record["instruction"] for record in machine.profiling_info]
+            self.assertIn("adjust", names)
+            self.assertIn("Gt", names)
+
     def test_profiling_survives_recompilation_with_fresh_history(self):
         with r.machine() as machine:
             machine.profiling_enabled = True

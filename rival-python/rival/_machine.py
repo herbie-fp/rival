@@ -164,7 +164,7 @@ class _CompiledMachine:
         records = (ffi.Execution * count.value)()
         ffi.check(ffi.profiler_executions(self._handle, records, len(records), C.byref(count)))
         return [
-            {"instruction": names[record.instruction_idx],
+            {"instruction": "adjust" if record.instruction_idx == -1 else names[record.instruction_idx],
              "precision": record.precision,
              "time_ms": record.time_ms,
              "iteration": record.iteration}
