@@ -330,17 +330,19 @@ class ExpressionTest(unittest.TestCase):
             x, y = machine.real_var("x"), machine.real_var("y")
             expressions = (+x, -x, r.abs(x), abs(x), x + y, x - y, x * y, x / y,
                            r.pow(x, y), x ** y, pow(x, y),
-                           r.round(x), round(x), r.floor(x), r.ceil(x), r.trunc(x))
+                           r.round(x), r.floor(x), r.ceil(x), r.trunc(x))
             for expression in expressions:
                 machine.add(expression, dtype=r.float64)
             self.assertEqual(machine.apply(-2.5, 2),
                              (-2.5, 2.5, 2.5, 2.5, -.5, -4.5, -5., -1.25,
-                              6.25, 6.25, 6.25, -2., -2., -3., -2., -2.))
+                              6.25, 6.25, 6.25, -2., -3., -2., -2.))
             for action in (lambda: x ** 2, lambda: 2 ** x,
                            lambda: pow(x, y, r.real_lit(3)),
                            lambda: abs(r.bool_lit(True))):
                 with self.assertRaises(TypeError):
                     action()
+            with self.assertRaises(TypeError):
+                round(x)
             with self.assertRaises(TypeError):
                 round(x, 2)
             with self.assertRaises(TypeError):
@@ -416,16 +418,16 @@ class ExpressionTest(unittest.TestCase):
                     x += other.real_var("x")
             self.assertIs(x, before)
 
-    def test_round_hook_ties_to_even(self):
+    def test_round_ties_to_even(self):
         with r.machine() as machine:
             x = machine.real_var("x")
-            machine.add(round(x), dtype=r.float64)
+            machine.add(r.round(x), dtype=r.float64)
             for value, expected in (("0.5", 0), ("1.5", 2), ("2.5", 2),
                                     ("-0.5", 0), ("-1.5", -2), ("-2.5", -2)):
                 with self.subTest(value=value):
                     self.assertEqual(machine.apply(value), expected)
             with self.assertRaises(TypeError):
-                round(r.bool_lit(True))
+                r.round(r.bool_lit(True))
 
     def test_boolean_operators_and_comparisons(self):
         with r.machine() as machine:

@@ -68,7 +68,7 @@ OPS = {
     "lgamma": unary(27),
     "tgamma": unary(28),
     "rint": unary(29),
-    "round": unary(30),  # __round__ also handles Python's ndigits argument.
+    "round": unary(30),
     "ceil": unary(31),
     "floor": unary(32),
     "trunc": unary(33),

@@ -102,7 +102,6 @@ Supported Python operators and functions:
 | `x += y` | Rebind `x` to a new addition expression; no mutation |
 | `x ** y`, `pow(x, y)` | Real power |
 | `abs(x)` | Absolute value |
-| `round(x)` | Round to an integer, ties to even; no `ndigits` |
 | `r.floor(x)`, `r.ceil(x)`, `r.trunc(x)` | Symbolic integer-valued real operations |
 | `x < y`, `x <= y`, `x > y`, `x >= y` | Real comparisons |
 | `x == y`, `x != y` | Equality of expressions with matching logical types |
@@ -111,8 +110,8 @@ Supported Python operators and functions:
 These functions return expressions, not Python numbers. Use `r.sin(x)` and
 other Rival functions for operations that Python does not dispatch to expressions.
 Absolute value uses `r.abs(x)` or Python's `abs(x)`; `r.fabs(x)` is unsupported.
-Integer rounding uses `r.round(x)` or Python's `round(x)` (ties to even,
-no `ndigits` argument).
+Use `r.round(x)` for integer rounding with ties to even. Python's built-in
+`round(x)` raises `TypeError` for symbolic expressions.
 For power, use `r.pow(x, y)`, `x ** y`, or Python's built-in `pow(x, y)`.
 Both operands must be real expressions; the three-argument modular form is unsupported.
 Python's `math` functions are not symbolic; use `r.sin(x)`, `r.floor(x)`,
@@ -130,7 +129,7 @@ with r.machine() as m:
     x = m.real_var("x")
     m.add(x, dtype=r.float64)
     x += r.real_lit(3)
-    m.add(round(x), dtype=r.float64)
+    m.add(r.round(x), dtype=r.float64)
     m.add(r.fmod(x, r.real_lit(2)), dtype=r.float64)
     m.add(r.remainder(x, r.real_lit(2)), dtype=r.float64)
     assert m.apply(-10) == (-10.0, -7.0, -1.0, 1.0)

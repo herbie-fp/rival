@@ -69,11 +69,6 @@ class Expression:
         _require(self, "real")
         return self
 
-    def __round__(self, ndigits=None):
-        if ndigits is not None:
-            raise TypeError("Symbolic round() does not support ndigits")
-        return round(self)
-
 
 def _expression(kind, result_type, args=(), *, value=None, owner=None) -> Expression:
     """Initialize frozen fields only on a fresh expression."""
