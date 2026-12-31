@@ -178,21 +178,11 @@ def ne(left, right):
     return _node("ne", "bool", (left, right))
 
 
-def _reverse(operation):
-    def reflected(self, other):
-        return operation(other, self)
-    return reflected
-
-
 for _name, _op in OPS.items():
     if _op.inputs is not None:
         globals()[_name] = _function(_name, _op)
     if _op.method:
-        _operation = globals()[_name]
-        setattr(Expression, _op.method, _operation)
-        if _op.reflected:
-            _reflected = "__r" + _op.method[2:]
-            setattr(Expression, _reflected, _reverse(_operation))
+        setattr(Expression, _op.method, globals()[_name])
 
 
 PI = _expression("constant", "real", value="PI")

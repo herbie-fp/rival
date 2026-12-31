@@ -18,7 +18,6 @@ class Op:
     result: Optional[str] = None
     method: Optional[str] = None
     infix: Optional[str] = None
-    reflected: bool = False
 
 
 def unary(code, method=None):
@@ -26,8 +25,7 @@ def unary(code, method=None):
 
 
 def binary(code, method=None, infix=None):
-    return Op(ffi.expr_binary, code, ("real", "real"), "real", method, infix,
-              reflected=method is not None)
+    return Op(ffi.expr_binary, code, ("real", "real"), "real", method, infix)
 
 
 def comparison(code, method, infix):
@@ -35,7 +33,7 @@ def comparison(code, method, infix):
 
 
 def boolean_binary(code, method, infix):
-    return Op(ffi.expr_binary, code, ("bool", "bool"), "bool", method, infix, reflected=True)
+    return Op(ffi.expr_binary, code, ("bool", "bool"), "bool", method, infix)
 
 
 OPS = {
